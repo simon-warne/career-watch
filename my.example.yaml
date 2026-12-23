@@ -1,0 +1,28 @@
+# Your own settings, here with made-up values. Copy this file to my.yaml (git ignores it) and edit.
+
+# IDs to hide for good. The ID is at the end of each row on the page, e.g. [a1b2c3d4, 9f8e7d6c]
+hide: []
+
+me:
+  # One row per degree; any of them counts. "year" is this academic year: raise it every August.
+  # "month" is when you graduate (6, June, if you leave it out). "technical" is for listings that
+  # want a technical subject.
+  degrees:
+    - {name: BSc, graduates: 2028, month: 6, year: 2, years: 3}
+    - {name: MSc, graduates: 2031, month: 6, year: 1, years: 5, includes_master: true, technical: true}
+  # A listing that asks for another language costs points; less for the ones you speak some of.
+  languages: [swedish, english]
+  languages_some: [german, spanish, french]
+  # true: programmes only for women are left out. If only the name says so, they go to the bottom.
+  hide_women_only: false
+
+calendar:
+  # Events and competitions before this day rank down.
+  events_from: 2027-01-10
+  # Summer work: the longest that suits you.
+  summer: {year: 2027, max_weeks: 5}
+  # When you're away. Clash: bottom of the list. Only the "maybe" days: a small penalty.
+  busy:
+    - {name: a trip, from: 2027-08-05, to: 2027-09-05, maybe_from: 2027-07-20}
+  # Full-time work in this half-year ranks down.
+  no_full_time: ["spring 2027"]

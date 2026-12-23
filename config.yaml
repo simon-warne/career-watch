@@ -1,0 +1,355 @@
+# career-watch: everything you may want to change (PRD §3). No code needed.
+# Words match whole words, any case; "praktik*" also matches praktikant, praktikplats and so on.
+# After a change: uv run career-watch   (pages from earlier today are reused, so it takes seconds)
+
+# Your degrees, languages, calendar and hidden openings are in my.yaml (see my.example.yaml).
+
+closing_soon_days: 14
+weak_below: 30       # openings under this score are folded away as weak matches
+old_after_days: 45   # no deadline and posted longer ago than this: a small penalty
+
+# Points. Every opening shows which ones it got.
+points:
+  field: {vc_startup: 25, tech_ai: 25, quant: 12, consulting: 10, finance: 8, other: 0}
+  place: {stockholm: 25, remote: 20, sweden: 10, europe: 5, unknown: 0, outside: 0}
+  online_event: -5         # instead of "remote", for competitions, hackathons and events
+  kind:
+    spring_week: 15
+    part_time: 10
+    internship: 10
+    programme: 10
+    competition: 10
+    hackathon: 8
+    startup_role: 5
+    event: 5
+    graduate: 0
+  eligible: 8              # the listing names a study year or graduation year, and you fit
+  other_subject: 0         # one degree has the year, another the technical subject it wants
+  final_year_soon: -20     # for final-year students, open to later periods, and you're there soon
+  unpaid: -10
+  entry_bar: {Low: 5, Mid: 0, High: -10}   # AISafety.com's own rating of how hard it is to get in
+  part_time_at_home: 5     # part-time in Stockholm or remote
+  part_time_other_field: -15
+  part_time_elsewhere: -30 # part-time in another city
+  summer_short: 5
+  summer_length_unknown: -10
+  maybe_clash: -10
+  full_time_in_term: -25
+  full_time_job: -20       # a permanent full-time job, beside two degrees
+  before_events_from: -15
+  other_language: -30
+  some_language: -10
+  fluent_language: -20     # the text requires a language you speak some of
+  old: -10
+  often_old: -5            # sources marked `often_old`: their ads may have closed long ago
+  more_years: -20          # asks for more years of study than you've done
+  masters_only: -20        # asks for master's students (your five-year degree counts, but you are at its start)
+  not_for_me: -25          # a programme for somebody else, see the list `not_for_me`
+  long: -10                # an internship of 4 months or more
+  tied_to_place: -40       # remote, but you must live in another country
+  bottom: -100             # clashes, too long in summer, final-year or graduate only
+
+# Better or worse, judged on the title. All that match count.
+title_points:
+  - {any: [venture*, vc, "founder's associate", founders associate, founder associate, startup*, start-up*, investment intern*, investment analyst, investment professional, investor*, entrepreneur*], points: 10, why: venture or investing}
+  - {any: [ai, machine learning, ml, llm*, research, ai safety, alignment], points: 6, why: AI}
+  - {any: [software, developer*, engineer*, data, product, "ceo office", "cto office", "executive office", strategy, strateg*], points: 4, why: building or strategy}
+  - {any: [marketing, marknad*, social media, content, brand, influencer, communications, kommunikat*, pr, hr, recruit*, rekrytering*, talent, employer branding, legal, compliance, payroll, löne*, accounts payable, accounting, redovisning*, ekonomiassistent, merchandis*, graphic, design, customer support, kundtjänst, facilities, office manager], points: -12, why: support role}
+  - {any: [sales, sälj*, försäljning*, account executive, business development, telefon*, mötesbok*, kundservice, butik*, lager*, rider, courier, bud, leverans*, restaurang*, barista, städ*], points: -15, why: sales or shift work}
+  - {any: [essay, linguistics, chemistry, physics, translator*, youth, photo*, art, arts, film, fashion, design, poster, script, scholarship, public speaking, poetry], points: -20, why: not your subject}
+  - {any: [studentmedarbetare, amanuens*, forskningsamanuens*, research assistant*], points: 2, why: student role at an office or university}
+  - {any: [graduated internship*], points: -100, why: for graduates}
+  - {any: [case competition, case challenge, case study, consulting, business, economics, mathematics, capital markets, trading, finance, entrepreneurship, innovation], points: 6, why: business or maths}
+
+# What kind of opening it is, decided by the title. The first that matches wins.
+# A listing that matches none is left out, unless its source only lists one kind.
+kinds:
+  hackathon: [hackathon*, hack day]
+  competition: [case competition, case challenge, case study competition, competition, trading challenge]
+  spring_week: [spring week, spring insight*, insight week, insight day*, insight programme, insight program, insight event, discovery day*, discovery week, discovery programme, discovery program, explore hrt, discover drw*, career kickstarter*, futurefocus*, open day, first year programme, first year program, first-year, freshman, sophomore]
+  event: [networking event*, coffee chat*, info session*, information session*, open house, office visit*]
+  internship: [intern, interns, internship*, praktikant*, praktik*, sommarpraktik*, "*praktikant*", summer analyst, summer associate, visiting associate, off-cycle, praktikum, sommarjobb*, summer job, summer student*]
+  part_time: [part-time, part time, deltid*, working student*, student worker*, werkstudent*, studentmedarbetare, studentjobb*, extrajobb*, extraarbete, timanställ*, student assistant*, student analyst*, student consultant*, studentkonsult*, studentambassad*, student ambassador*, amanuens*, forskningsamanuens*, student]
+  graduate: [graduate*, trainee*, new grad*]
+  programme: [fellowship*, fellow, fellows, student academy, summer academy, bootcamp, summer school, residency, accelerator, scholars, student programme, student program]
+  startup_role: ["founder's associate", founders associate, founder associate, venture analyst, vc analyst, investment analyst, venture associate, visiting analyst, entrepreneur in residence, venture scout, investor scout]
+
+# Left out whatever the kind.
+never: [counsel, phd, ph.d, postdoc*, mba, high school, gymnasie*, lia, lia-*, examensarbet*, exjobb*, master thesis, master's thesis, "thesis", talent community, talent pool, talent network, interest form, expression of interest, expressions of interest, future opportunities, spontanansökan, open application, general application*, nurse, sjuksköterska*, physician, läkar*, recruiter, campus recruit*, university recruit*, intern program manager, lektor*, lärar*, delivery rider]
+# Left out when a job's title has one of these ("Senior Venture Analyst"). Doesn't apply to titles
+# that say student, or to internships, programmes and events.
+senior: [senior, sr, staff, principal, lead, head, director, manager, vp, expert, experienced]
+
+# A programme or event whose short description names one of these is for somebody else.
+not_for_me: [experienced professional*, "for experienced researcher*", senior professional*, security professional*, legal professional*, law student*, attorney*, journalist*, phd student*, postdoc*, professors, "staff-level engineers", mediterranean country, african researcher*, senate staff, graduate students, "in spanish"]
+
+# Facts a person read on the organiser's own page, for listings whose board leaves them out. Each
+# is shown with the day it was read. Fields: org, kind, hours, deadline {day, time, quote},
+# closed, or points with a why. `days` and `field`
+# (where they are from) instead of `day` and `quote` for several rounds: the next one is shown.
+# Remove a row when the listing is gone.
+by_hand:
+  - url: https://www.unjournal.org/research-fellow
+    read: 2026-12-23
+    kind: part_time
+    deadline: {day: 2027-01-05, quote: "Please apply by 5 January 2027, when we start reviewing applications. We'll consider later applications until the role is filled."}
+    points: -25
+    why: "\"A postdoc or recent PhD\", though \"career stage is flexible\""
+  - url: https://sparai.org/
+    read: 2026-12-23
+    org: Kairos
+    deadline: {day: 2027-01-13, time: "end of day, Anywhere on Earth", quote: "Apply by January 13", note: "it closes \"at the end of the date\""}
+  - url: https://linclund.com/2026/09/17/private-equity-internship-bridgepoint-stockholm-h1-h2-2027/
+    read: 2026-12-23
+    closed: "closed: Bridgepoint's own page says \"this job has expired\""
+
+  - url: https://linclund.com/2026/10/07/corporate-and-investment-banking-summer-internship-seb-stockholm/
+    read: 2026-12-23
+    points: -30
+    why: "probably closed: SEB's page says it is open \"once a year for applications from end of September to mid-October\""
+  - url: https://himalayas.app/companies/poseidon-comms/jobs/founder-s-associate-intern-strategy-operations
+    read: 2026-12-23
+    points: -10
+    why: "may be closed: a careers page of POSEIDON says \"We don't have any open positions at the moment\""
+  - url: https://himalayas.app/companies/poseidon-comms/jobs/cto-office-intern-ai-technology-automation
+    read: 2026-12-23
+    points: -10
+    why: "may be closed: a careers page of POSEIDON says \"We don't have any open positions at the moment\""
+  - url: https://himalayas.app/companies/poseidon-comms/jobs/communications-social-media-intern
+    read: 2026-12-23
+    points: -10
+    why: "may be closed: a careers page of POSEIDON says \"We don't have any open positions at the moment\""
+  - url: https://himalayas.app/companies/poseidon-comms/jobs/influencer-management-pr-intern
+    read: 2026-12-23
+    points: -10
+    why: "may be closed: a careers page of POSEIDON says \"We don't have any open positions at the moment\""
+  - url: https://himalayas.app/companies/poseidon-comms/jobs/brand-partnerships-intern-commercial-sales
+    read: 2026-12-23
+    points: -10
+    why: "may be closed: a careers page of POSEIDON says \"We don't have any open positions at the moment\""
+  - url: https://hack-nation.ai/   # weekly rounds, shown by a script this tool doesn't run
+    read: 2026-12-23
+    deadline:
+      days: [2026-12-25, 2027-01-01, 2027-01-08, 2027-01-15, 2027-01-22, 2027-01-29, 2027-02-05, 2027-02-12, 2027-02-19, 2027-02-22]
+      time: "23:59 Pacific time"
+      field: "deadlines in the page's own script"
+      note: "on 2026-12-23 the page said \"Next deadline is Sat, Dec 26, 8:59 AM your time\", in Swedish time"
+  - url: https://prism-research.org/
+    read: 2026-12-23
+    points: 0
+    why: "the page also says \"Priority deadline Dec 30\""
+  - url: https://studentcompetitions.com/competitions/youthx-global-campus-innovation-challenge-2027
+    read: 2026-12-23
+    points: 0
+    why: "its \"Expression of Interest Deadline\" was 17 December, and the page doesn't say if you needed it"
+  - url: https://studentcompetitions.com/competitions/neuraviz-ai-challenge-2026-27
+    read: 2026-12-23
+    deadline: {day: 2027-01-31, time: "23:59 IST, 19:29 in Stockholm", quote: "31 January 2027, 11:59 PM IST"}
+
+# Field. A company's openings get the company's field (under `sources`). On boards the title decides.
+fields:
+  vc_startup: [venture*, vc, startup*, start-up*, founder*, entrepreneur*]
+  quant: [quant*, trading, trader*]
+  tech_ai: [ai, machine learning, software, developer, data scientist, data science, data engineer*, engineer, engineering, tech, robotics, robotik*, mekatronik*, mechatronics, cyber*, hackathon*, systemutveckl*, utvecklare]
+  consulting: [consult*, konsult*, case competition, case study competition]
+  finance: [investment banking, banking, private equity, corporate finance, m&a, asset management, equity research, fixed income, treasury, investment*, capital markets, finance]
+
+# Where. The country decides if one is named ("Cambridge, USA" is outside).
+places:
+  stockholm: [stockholm*, solna, sundbyberg, kista, nacka, lidingö, danderyd, bromma, huddinge, södertälje, täby, sollentuna, järfälla, upplands väsby, sigtuna, arlanda]
+  sweden: [sweden, sverige, göteborg*, gothenburg, malmö*, lund, uppsala, linköping, västerås, örebro, umeå, luleå, helsingborg, norrköping, jönköping, karlstad]
+  europe: [europe, european union, eu, emea, dach, nordics, uk, united kingdom, gb, england, scotland, wales, ireland, germany, deutschland, france, spain, portugal, italy, switzerland, austria, netherlands, belgium, luxembourg, denmark, norway, finland, iceland, poland, czech*, slovakia, slovenia, hungary, romania, bulgaria, greece, croatia, serbia, estonia, latvia, lithuania, malta, cyprus, ukraine, london, oxford, cambridge, edinburgh, manchester, bristol, dublin, berlin, munich, münchen, frankfurt, hamburg, cologne, köln, düsseldorf, tübingen, heidelberg, paris, lyon, madrid, barcelona, lisbon, porto, milan, milano, rome, roma, zurich, zürich, geneva, genève, basel, lausanne, zug, st. gallen, vienna, wien, amsterdam, rotterdam, the hague, brussels, bruxelles, copenhagen, københavn, aarhus, oslo, bergen, trondheim, helsinki, espoo, tampere, reykjavik, warsaw, warszawa, krakow, prague, praha, bratislava, ljubljana, portorož, budapest, bucharest, sofia, athens, zagreb, belgrade, tallinn, riga, vilnius]
+  # Countries and regions: the whole place is outside. Cities: "London, Paris, Tokyo" is still Europe.
+  outside: [usa, us, u.s., united states, america, americas, amer, north america, latin america, canada, mexico, brazil, chile, argentina, colombia, peru, india, china, taiwan, japan, south korea, korea, malaysia, indonesia, thailand, vietnam, philippines, australia, new zealand, israel, uae, united arab emirates, saudi arabia, qatar, turkey, türkiye, egypt, africa, south africa, nigeria, kenya, asia, apac, middle east, oceania, ontario, quebec, texas]
+  outside_cities: [hong kong, singapore, dubai, abu dhabi, new york*, nyc, san francisco, bay area, berkeley, palo alto, mountain view, menlo park, seattle, austin, boston, chicago, los angeles, washington*, denver, miami, atlanta, houston, dallas, philadelphia, stamford, greenwich, toronto, montreal, vancouver, waterloo, gift city, gandhinagar, mumbai, bangalore, bengaluru, gurgaon, gurugram, delhi, hyderabad, pune, shanghai, beijing, shenzhen, tokyo, seoul, sydney, melbourne, tel aviv, são paulo, sao paulo, bogota, mexico city]
+
+# Words that give away the language of a title. "Finnish speaker" is recognised without these.
+language_words:
+  german: [werkstudent*, praktikum, "(m/w/d) mit", für, und, tysktalande]
+  finnish: [kesätyö, harjoittelija, analyytikko, riskianalyytikko, finsktalande]
+  danish: [dansktalande, studentermedhjælper*]
+  norwegian: [norsktalande, sommerjobb]
+  french: [alternance, stagiaire, fransktalande]
+  spanish: [prácticas, spansktalande]
+  italian: [tirocinio, italiensktalande]
+  dutch: [nederländsktalande, stagiair]
+  arabic: [arabisktalande]
+  polish: [polsktalande]
+
+# Outside Europe is hidden, unless it's a programme that pays a stipend or your costs.
+show_outside_if_funded: true
+
+# Where the openings come from. Terms per source: docs/SOURCES.md. `board: true` = lists more than
+# one organiser's openings. To add a company, copy a line and change the name and slug:
+#   greenhouse: job-boards.greenhouse.io/<slug>   lever: jobs.lever.co/<slug>
+#   ashby: jobs.ashbyhq.com/<slug>                teamtailor: the career site's address
+sources:
+  # Boards and open data
+  # `publisher` counts AISafety.com's three lists as one source.
+  - {name: AISafety.com training, publisher: AISafety.com, type: aisafety, slug: training, field: tech_ai, board: true}
+  - {name: AISafety.com events, publisher: AISafety.com, type: aisafety, slug: events, field: tech_ai, board: true, only: [Conference, Workshop, Hackathon, Competition]}
+  - {name: AISafety.com jobs, publisher: AISafety.com, type: aisafety, slug: jobs, field: tech_ai, board: true}
+  - {name: Student Competitions, type: studentcompetitions, field: other, board: true}
+  - {name: LINC, type: linc, field: finance, board: true}
+  - {name: HankInvest, type: hankinvest, field: finance, board: true}
+  - {name: Himalayas, type: himalayas, field: other, board: true, often_old: true, search: [intern, internship, software intern, AI intern, investment intern, working student, "founder's associate", venture capital]}
+  - {name: Major League Hacking, type: mlh, slug: 2027, field: tech_ai, board: true}
+  - {name: ETHGlobal, type: ethglobal, field: tech_ai, board: true}
+  - name: Arbetsförmedlingen
+    type: arbetsformedlingen
+    field: other
+    board: true
+    region: CifL_Rzy_Mku   # Stockholms län
+    # Skips part-time jobs outside `fields` and the good rows of `title_points` (cleaning, driving,
+    # shops). Set to false to see them all.
+    only_my_fields: true
+    search: [internship, praktikant, praktik, student, studentmedarbetare, amanuens, extrajobb, startup, '"venture capital"', '"working student"', studentkonsult]
+
+  # Programme and competition pages. The deadline is read from the text between `from` and `to`.
+  - name: BCG Sweden
+    type: page
+    field: consulting
+    url: https://careers.bcg.com/global/en/locations/sweden
+    org: BCG
+    place: Stockholm
+    items:
+      - {title: BCG Emeralds (spring 2027), kind: programme, from: "SPRING 2027 | Stockholm, Sweden Emeralds", to: "FALL 2027"}
+      - {title: BCG +You (fall 2027), kind: spring_week, place: Sweden, from: "FALL 2027 | Sweden +You", to: "SPRING 2027"}
+      - {title: Women@BCG (spring 2027), kind: event, from: "SPRING 2027 | Stockholm, Sweden Women@BCG", to: "Experience Life at BCG Sweden"}
+      - {title: BCG Visiting Associate internship, kind: internship, from: "As a Visiting Associate", to: "Apply for our Visiting Associate Role"}
+  - name: START Global
+    type: page
+    field: vc_startup
+    url: https://www.startglobal.org/start-hack
+    org: START Global
+    place: St. Gallen, Switzerland
+    items:
+      - {title: START Hack 2027, kind: hackathon, from: "START HACK 2027 Apply now", to: "Before you apply", date_before: "Application deadline", starts: 2027-03-17, ends: 2027-03-19}
+  - name: Techarena
+    type: page
+    field: vc_startup
+    url: https://techarena.se/events/techarena-2027/build-arena
+    org: Techarena, Lovable and BuilderBase
+    place: Stockholm
+    items:
+      - title: BUILDARENA hackathon 2027
+        kind: hackathon
+        from: "3-4 February 2027 Strawberry Arena, Stockholm BUILDARENA"
+        to: "Why attend Techarena"
+        starts: 2027-02-03
+        ends: 2027-02-04
+        read_by_hand:   # the page links to its registration page, which this tool doesn't visit
+          day: 2027-01-10
+          time: "23:59"
+          quote: "Applications open December 13 and close January 10, 23:59 (Swedish time)"
+          url: https://luma.com/buildarena-2027
+          read: 2026-12-23
+  - name: Hack-Nation
+    type: page
+    field: tech_ai
+    url: https://hack-nation.ai/
+    org: Hack-Nation
+    place: Stockholm
+    items:
+      - {title: "Hack-Nation Global AI Hackathon 8, Stockholm hub", kind: hackathon, from: "Global AI Hackathon 8, February 27–28, 2027.", to: "Watch the film", starts: 2027-02-27, ends: 2027-02-28}
+  - name: TUM.ai
+    type: page
+    field: tech_ai
+    url: https://makeathon.tum-ai.com/
+    org: TUM.ai
+    place: Munich, Germany
+    items:
+      - {title: TUM.ai Makeathon 2027, kind: hackathon, from: "TUM.ai Makeathon AI for everyone", to: "Skip the 48 hours", not_open_if: "The Makeathon 2027 is in the making"}
+  - name: ellipsis Ventures
+    type: page
+    field: vc_startup
+    url: https://ellipsis-venture.com/scout
+    org: ellipsis Ventures
+    items:
+      - {title: Campus Scout (student VC scouting), kind: part_time, hours: part_time, remote: true, from: "Become an ellipsis Campus Scout", to: "Sweden / Switzerland"}
+  - name: Schroders
+    type: page
+    field: finance
+    url: https://www.schroders.com/en/global/individual/careers/spring-insight-programme/
+    org: Schroders   # the page names no place
+    items:
+      - {title: Schroders Spring Insight Programme, kind: spring_week, from: "Explore the world of asset management", to: "Contact Schroders", not_open_if: "Applications open January.", note: "the page gives a two-week window in January; the programme is in April"}
+  - name: University of Maribor
+    type: page
+    field: consulting
+    url: https://konferenca.fov.um.si/en/about-conference/student-case-study-competition-2027/
+    org: University of Maribor
+    place: Portorož, Slovenia
+    items:
+      - {title: Student Case Study Competition 2027, kind: competition, from: "Rules and guidelines", to: "Competition agenda", starts: 2027-03-11, ends: 2027-03-18}
+
+  # Venture capital, investors and Nordic startups
+  - {name: Norvestor, type: personio, slug: norvestor, field: finance}
+  - {name: Tacto, type: ashby, slug: tacto, field: vc_startup}
+  - {name: Alan, type: ashby, slug: alan, field: vc_startup}
+  - {name: Taktile, type: ashby, slug: taktile, field: vc_startup}
+  - {name: Voyado, type: teamtailor, url: "https://voyado.teamtailor.com", field: vc_startup}
+  - {name: Estrid, type: teamtailor, url: "https://estrid.teamtailor.com", field: vc_startup}
+  - {name: Monterro, type: teamtailor, url: "https://careers.monterro.com", field: vc_startup}
+  - {name: Nordic Capital, type: teamtailor, url: "https://nordiccapital.teamtailor.com", field: finance}
+  - {name: Pale Blue Dot, type: teamtailor, url: "https://paleblue.teamtailor.com", field: vc_startup}
+  - {name: Lovable, type: ashby, slug: lovable, field: vc_startup}
+  - {name: Legora, type: ashby, slug: legora, field: vc_startup}
+  - {name: Tandem Health, type: ashby, slug: tandem-health, field: vc_startup}
+  - {name: Epidemic Sound, type: ashby, slug: epidemic-sound, field: vc_startup}
+  - {name: Neko Health, type: ashby, slug: neko-health, field: vc_startup}
+  - {name: Validio, type: ashby, slug: validio, field: vc_startup}
+  - {name: Kognity, type: ashby, slug: kognity, field: vc_startup}
+  - {name: Truecaller, type: greenhouse, slug: truecaller, field: vc_startup}
+  - {name: Mentimeter, type: greenhouse, slug: mentimeter, field: vc_startup}
+  - {name: Voi, type: teamtailor, url: "https://careers.voi.com", field: vc_startup}
+  - {name: Anyfin, type: teamtailor, url: "https://anyfin.teamtailor.com", field: vc_startup}
+  - {name: Quartr, type: teamtailor, url: "https://quartr.teamtailor.com", field: vc_startup}
+  - {name: Funnel, type: teamtailor, url: "https://funnel.teamtailor.com", field: vc_startup}
+  - {name: Karma, type: teamtailor, url: "https://karma.teamtailor.com", field: vc_startup}
+  - {name: Tibber, type: teamtailor, url: "https://tibber.teamtailor.com", field: vc_startup}
+  - {name: Qred, type: teamtailor, url: "https://qred.teamtailor.com", field: vc_startup}
+  - {name: Lysa, type: teamtailor, url: "https://lysa.teamtailor.com", field: vc_startup}
+  - {name: Storytel, type: teamtailor, url: "https://jobs.storytel.com", field: vc_startup}
+  - {name: Polestar, type: teamtailor, url: "https://polestar.teamtailor.com", field: tech_ai}
+  - {name: Oatly, type: teamtailor, url: "https://oatly.teamtailor.com", field: other}
+
+  # Tech and AI elsewhere in Europe
+  - {name: Anthropic, type: greenhouse, slug: anthropic, field: tech_ai}
+  - {name: Cloudflare, type: greenhouse, slug: cloudflare, field: tech_ai}
+  - {name: Datadog, type: greenhouse, slug: datadog, field: tech_ai}
+  - {name: Nabla, type: ashby, slug: nabla, field: tech_ai}
+  - {name: Qonto, type: ashby, slug: qonto, field: tech_ai}
+  - {name: Parloa, type: ashby, slug: parloa, field: tech_ai}
+  - {name: Sierra, type: ashby, slug: sierra, field: tech_ai}
+  - {name: Wayve, type: ashby, slug: wayve, field: tech_ai}
+  - {name: Helsing, type: ashby, slug: helsing, field: tech_ai}
+  - {name: Perplexity, type: ashby, slug: perplexity, field: tech_ai}
+  - {name: Notion, type: ashby, slug: notion, field: tech_ai}
+  - {name: ElevenLabs, type: ashby, slug: elevenlabs, field: tech_ai}
+  - {name: Stripe, type: greenhouse, slug: stripe, field: tech_ai}
+  - {name: Figma, type: greenhouse, slug: figma, field: tech_ai}
+  - {name: Databricks, type: greenhouse, slug: databricks, field: tech_ai}
+  - {name: Celonis, type: greenhouse, slug: celonis, field: tech_ai}
+  - {name: Wolt, type: greenhouse, slug: wolt, field: tech_ai}
+  - {name: Trade Republic, type: greenhouse, slug: traderepublicbank, field: tech_ai, rename_places: {Headquarter: "Berlin, Germany"}}
+  - {name: Graphcore, type: greenhouse, slug: graphcore, field: tech_ai}
+  - {name: Palantir, type: lever, slug: palantir, field: tech_ai}
+  - {name: Pigment, type: lever, slug: pigment, field: tech_ai}
+  - {name: Finn, type: lever, slug: finn, field: tech_ai}
+
+  # Trading and quant
+  - {name: Jane Street, type: greenhouse, slug: janestreet, field: quant}
+  - {name: Qube Research, type: greenhouse, slug: quberesearchandtechnologies, field: quant}
+  - {name: Man Group, type: greenhouse, slug: manGroup, field: quant}
+  - {name: DV Trading, type: greenhouse, slug: dvtrading, field: quant}
+  - {name: IMC, type: greenhouse, slug: imc, field: quant}
+  - {name: Optiver, type: greenhouse, slug: optiverus, field: quant}
+  - {name: DRW, type: greenhouse, slug: drweng, field: quant}
+  - {name: Hudson River Trading, type: greenhouse, slug: wehrtyou, field: quant}
+  - {name: Jump Trading, type: greenhouse, slug: jumptrading, field: quant}
+  - {name: Flow Traders, type: greenhouse, slug: flowtraders, field: quant}
+  - {name: Point72, type: greenhouse, slug: point72, field: quant}
+  - {name: Squarepoint, type: greenhouse, slug: squarepointcapital, field: quant}
+  - {name: Tower Research, type: greenhouse, slug: towerresearchcapital, field: quant}
+  - {name: Virtu, type: greenhouse, slug: virtu, field: quant}

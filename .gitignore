@@ -1,0 +1,26 @@
+# your own settings and notes (my.example.yaml is the public version)
+/my.yaml
+/private/
+
+# secrets
+.env
+.env.*
+*.pem
+*.key
+credentials*.json
+secrets*
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# made by a run, stays on the Mac
+/data/
+/output/
+
+# mac / local
+.DS_Store
+.claude/settings.local.json
