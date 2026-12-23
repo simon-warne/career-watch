@@ -28,3 +28,6 @@ open output/index.html        # shows it in your browser
 
 ## Tests
 `./scripts/check.sh`. The parser tests run on saved pages, which aren't in the public repo because they are other people's content. Without them those tests are skipped; `scripts/save_fixtures.py` saves new ones, whose counts may differ.
+
+## Licence
+[MIT](LICENSE), for the code. The listings belong to their publishers.

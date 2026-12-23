@@ -90,3 +90,19 @@ def test_it_stops_when_it_cannot_check(repo, mine):
     with pytest.raises(script.Stop):
         script.make(root, "ok")
     assert not git("branch", "--list", "public")
+
+
+def test_a_name_is_allowed_on_the_licences_copyright_line_only(repo):
+    root, git, commit = repo
+    commit(LICENSE="MIT License\n\nCopyright (c) 2026 A Secret\n\nPermission is granted")
+    script.make(root, "licence")
+    assert "LICENSE" in git("ls-tree", "-r", "--name-only", "public").split("\n")
+    public = git("rev-parse", "public")
+    for files in (
+        {"LICENSE": "Copyright (c) 2026 A Secret\nThe secret plan"},
+        {"LICENSE": "MIT", "README_dot_md": "Copyright (c) 2026 A Secret"},
+    ):
+        commit(**files)
+        with pytest.raises(script.Stop, match="private words"):
+            script.make(root, "more")
+    assert git("rev-parse", "public") == public
