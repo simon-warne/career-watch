@@ -9,8 +9,11 @@ Needs [uv](https://docs.astral.sh/uv/).
 
 ```
 cp my.example.yaml my.yaml    # your degrees, languages and calendar; git ignores this file
-uv run career-watch           # then open output/index.html
+uv run career-watch           # reads the sources and writes the list
+open output/index.html        # shows it in your browser
 ```
+
+`open` is for a Mac; elsewhere, double-click the file. In a code editor you'd see its HTML, not the page. The page doesn't refresh itself: run the command again for a new list.
 
 - `config.yaml` holds the sources, words and points. Every opening shows the points it got and why.
 - `--fresh` reads pages again that were already read today.
