@@ -20,6 +20,7 @@ class Deadline:
     note: str | None = None  # what the reader should know, e.g. why it is unknown
     month_day: tuple[int, int] | None = None  # a date given without a year: only for ranking
     rolling: bool = False  # a last day, but it may close earlier
+    source: str | None = None  # who gives it, when that isn't the listing's own source
 
     def __post_init__(self):
         if self.status not in STATUSES:
@@ -159,9 +160,9 @@ NEXT_DATE = re.compile(
     re.IGNORECASE,
 )
 MOVED = re.compile(r"\b(?:extended|moved|postponed|förlängd\w*|förlängt)\b", re.IGNORECASE)
-# "Application period: 1 December 2026 – 15 January 2027"
+# "Application period: 1 December 2026 – 15 January 2027", and "Application period 2027: 12 …"
 PERIOD = re.compile(
-    r"\b(?:application\s+(?:period|window)|ansökningsperiod\w*)\b[\s:]*"
+    r"\b(?:application\s+(?:period|window)|ansökningsperiod\w*)\b[\s:]*(?:20\d\d\b[\s:]*)?"
     r"(?:(?:is|runs|är|open)\s+)?(?:(?:from|från|between)\s+)?"
     + DATE.replace("(?P<", "(?P<a_")
     + r"\s*(?:-|–|—|to|until|till|and|och)\s*"

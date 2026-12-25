@@ -45,6 +45,17 @@ PAGES = [
     ("ellipsis.html", "ellipsis Ventures", 1),
     ("schroders.html", "Schroders", 1),
     ("personio-norvestor.xml", "Norvestor", 1),
+    ("devevents.html", "dev.events", 10),
+    ("aisweden.html", "AI Sweden", 38),
+    ("apart.html", "Apart Research", 1),
+    ("lever-seb.json", "SEB", 18),
+    ("internradar.json", "Internradar", 63),
+    ("veleta.json", "Veleta Finance", 45),
+    ("svingenjorer.html", "Sveriges Ingenjörer", 48),
+    ("iva.html", "IVA", 3),
+    ("soderberg.html", "Söderberg & Partners", 5),
+    ("luma-stockholm.ics", "Luma Stockholm", 12),
+    ("lablab.html", "lablab.ai", 24),
 ]
 
 
@@ -182,6 +193,44 @@ def test_reading_follows_pages_and_renames_places(saved):
     found = read(Pages(), spec | {"rename_places": {"Headquarter": "Berlin, Germany"}})
     assert found[0].places == ["Berlin, Germany"] and found[0].field == "quant"
     assert len(Pages.asked) == 1
+
+
+def test_events_have_their_day_place_and_link(parse):
+    jfokus = by_title(parse("devevents.html", "dev.events"), "Jfokus")
+    assert (jfokus.kind, jfokus.places) == ("event", ["Stockholm, Sweden"])
+    assert (jfokus.starts, jfokus.ends) == (date(2027, 2, 8), date(2027, 2, 10))
+
+    work = by_title(parse("aisweden.html", "AI Sweden"), "The future of work in the AI era")
+    assert (work.starts, work.places) == (date(2027, 2, 3), ["Stockholm"])
+    assert work.url.startswith("https://www.ai.se/en/events/") and work.org == "AI Sweden"
+    monthly = by_title(parse("aisweden.html", "AI Sweden"), "AI Monthly | February")
+    assert monthly.remote and not monthly.places and "PARTNER EXCLUSIVE" in monthly.text
+
+    (sprint,) = parse("apart.html", "Apart Research")
+    assert sprint.title == "Characterizing Capability Progress Hackathon"
+    assert (sprint.kind, sprint.remote) == ("hackathon", True)
+    assert (sprint.starts, sprint.ends) == (date(2027, 1, 15), date(2027, 1, 17))
+    assert sprint.url == "https://www.apartresearch.com/sprints/capability-progress-2027"
+
+
+def test_what_is_not_open_to_me_is_skipped(saved, specs):
+    class Page:
+        text = saved("aisweden.html")
+
+    class Pages:
+        def get(self, url):
+            return Page
+
+    found = [o.title for o in read(Pages(), specs["AI Sweden"]) if not o.skip]
+    assert any("future of work" in t for t in found) and not any("AI Monthly" in t for t in found)
+
+
+def test_sources_of_your_own_are_read_too(tmp_path):
+    more = 'more_sources: [{name: My school, type: vevents, url: "https://x.se/", field: other}]'
+    text = open("my.example.yaml").read().replace("more_sources: []", more)
+    (tmp_path / "my.yaml").write_text(text)
+    names = [s["name"] for s in load_config("config.yaml", tmp_path / "my.yaml")["sources"]]
+    assert "My school" in names and "AI Sweden" in names
 
 
 def test_the_config_loads():

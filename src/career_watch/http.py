@@ -40,6 +40,23 @@ class Page:
             raise FetchError(f"{self.url}: not JSON ({e})") from e
 
 
+def _signals_no(robots: str) -> str | None:
+    """A Content-Signal line that says no to search ("hyperlinks and short excerpts", which is what
+    this tool makes) or to ai-input (a brief may read the list). Training isn't done here."""
+    agents, before = ["*"], ""
+    for line in robots.splitlines():
+        name, _, value = line.partition("#")[0].partition(":")
+        name, value = name.strip().lower(), value.strip().lower()
+        if name == "user-agent":
+            agents = [*agents, value] if before == "user-agent" else [value]
+        before = name or before
+        if name == "content-signal" and "*" in agents:
+            signals = [part.replace(" ", "") for part in value.split(",")]
+            if no := next((s for s in signals if s in ("search=no", "ai-input=no")), None):
+                return no
+    return None
+
+
 class Fetcher:
     def __init__(
         self,
@@ -121,6 +138,8 @@ class Fetcher:
             else:
                 text = r.text
             self._write_cache(f"{host}/robots.txt", text)
+        if signal := _signals_no(text):
+            raise Refused(f"{host}/robots.txt: its content signal says {signal}")
         return Protego.parse(text) if text.strip() else None
 
     # -- one request at a time per host ------------------------------------------------------

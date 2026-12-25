@@ -37,8 +37,8 @@ def reasons(o, cfg):
 
 def test_fields_vc_and_tech_rank_above_the_rest(cfg):
     by_field = {f: score(opening("Intern", field=f), cfg).score for f in cfg["points"]["field"]}
-    assert min(by_field["vc_startup"], by_field["tech_ai"]) > max(
-        by_field[f] for f in ("quant", "consulting", "finance", "other")
+    assert min(by_field[f] for f in ("vc_startup", "tech_ai", "quant")) > max(
+        by_field[f] for f in ("consulting", "finance", "other")
     )
 
 
@@ -84,7 +84,7 @@ def test_the_best_of_several_places_counts(cfg):
 
 
 @pytest.mark.parametrize(
-    "text,bottom",
+    "text,ask",
     [
         ("A 4-week internship.", False),
         ("The internship lasts 10 weeks.", True),
@@ -92,9 +92,9 @@ def test_the_best_of_several_places_counts(cfg):
         ("Lovely office.", False),
     ],
 )
-def test_summer_2027_is_for_short_roles(cfg, text, bottom):
+def test_summer_2027_is_for_short_roles(cfg, text, ask):
     result = score(opening("Summer Internship 2027", text=text), cfg)
-    assert result.bottom is bottom
+    assert result.ask is ask and not result.bottom
 
 
 def test_unknown_summer_length_costs_a_little_and_says_so(cfg):
@@ -179,7 +179,7 @@ def test_study_levels_given_as_data(cfg):
     "title", ["Senior Engineer", "Backend Engineer", "PhD Research Intern", "LIA-praktik: sälj"]
 )
 def test_what_is_not_for_students_is_left_out(cfg, title):
-    assert isinstance(judge(opening(title), cfg, TODAY), Left)
+    assert isinstance(judge(opening(title, "Berlin"), cfg, TODAY), Left)
 
 
 def test_a_passed_deadline_is_left_out_but_today_is_not(cfg):

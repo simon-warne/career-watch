@@ -39,7 +39,8 @@ def slug(text: str) -> str:
 def has_word(text: str, words: list[str]) -> str | None:
     """The first of `words` found in `text` as a whole word (or phrase), else None.
 
-    A trailing * matches any ending: 'praktik*' finds 'praktikant'. A leading * any beginning.
+    A trailing * matches any ending: 'praktik*' finds 'praktikant'. A leading * any beginning, and
+    one between spaces any word.
     """
     text = text.replace("’", "'")
     for word in words:
@@ -53,7 +54,9 @@ _cache: dict[str, re.Pattern] = {}
 
 def _pattern(word: str) -> re.Pattern:
     if word not in _cache:
-        body = re.escape(word.strip("*")).replace(r"\ ", r"[\s\-]+")
+        body = (
+            re.escape(word.strip("*")).replace(r"\ \*\ ", r"\s+\w+\s+").replace(r"\ ", r"[\s\-]+")
+        )
         end = r"\w*" if word.endswith("*") else r"(?!\w)"
         start = r"\w*" if word.startswith("*") else ""
         _cache[word] = re.compile(rf"(?<!\w){start}{body}{end}", re.IGNORECASE)

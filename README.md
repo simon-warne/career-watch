@@ -10,10 +10,13 @@ Needs [uv](https://docs.astral.sh/uv/).
 ```
 cp my.example.yaml my.yaml    # your degrees, languages and calendar; git ignores this file
 uv run career-watch           # reads the sources and writes the list
-open output/index.html        # shows it in your browser
+uv run career-watch open      # shows it in your browser, with buttons to like and dislike
 ```
 
-`open` is for a Mac; elsewhere, double-click the file. In a code editor you'd see its HTML, not the page. The page doesn't refresh itself: run the command again for a new list.
+- **Like** puts an opening on a shortlist at the top. **Dislike** hides it; undo is at the bottom of the page. After 20 votes the run may suggest a change of points, with the count behind it. It never changes them itself.
+- The page is served to your own computer only, until you press Ctrl+C. `output/index.html` is the same page as a plain file, without buttons.
+- `output/openings.md` says what is new and what closes soon, for your own notes or routines. `hub_file` in `my.yaml` puts it somewhere else. A box ticked there, moved under its last heading, becomes a vote at the next run.
+- On a Mac, `./scripts/install_sunday_run.sh` makes a new list every Sunday at 17:25 (`--uninstall` stops that).
 
 - `config.yaml` holds the sources, words and points. Every opening shows the points it got and why.
 - `--fresh` reads pages again that were already read today.

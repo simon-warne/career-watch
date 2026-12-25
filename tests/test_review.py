@@ -5,7 +5,7 @@ from datetime import date
 import httpx
 import pytest
 
-from career_watch import page, run
+from career_watch import hub, page, run
 from career_watch.config import load_config
 from career_watch.deadlines import Deadline, find_deadline, from_field
 from career_watch.fit import Left, judge
@@ -96,7 +96,7 @@ def test_an_opening_that_still_takes_applications_has_not_already_started(cfg):
 def test_a_full_time_student_job_is_not_part_time(cfg):
     at_home = {"places": ["Stockholm"]}
     o = opening("Student till IT-support", hours="full_time", **at_home)
-    assert isinstance(judge(o, cfg, TODAY), Left)
+    assert judge(o, cfg, TODAY).kind == "job"
     o = opening("Working Student, Data", hours="full_time", **at_home)
     assert judge(o, cfg, TODAY).kind == "part_time"  # the title is clear, the field a default
 
@@ -200,7 +200,7 @@ def test_rolling_only_when_it_is_about_applying(text, status):
 )
 def test_long_summers_are_found_however_they_are_written(cfg, title, text):
     m = judge(opening(title, text), cfg, TODAY)
-    assert m.bottom, why(m)
+    assert m.ask or m.bottom, why(m)
 
 
 def test_dates_in_the_text_that_clash_with_a_busy_period(cfg):
@@ -235,7 +235,7 @@ def test_one_citys_rule_does_not_sink_the_other(cfg, tmp_path):
     )
     for order in ((ams, ldn), (ldn, ams)):
         rows = listed(cfg, *order, path=tmp_path / "none.json")
-        assert sorted((r.match.bottom, r.match.opening.places) for r in rows) == [
+        assert sorted((r.match.ask, r.match.opening.places) for r in rows) == [
             (False, ["Amsterdam"]),
             (True, ["London"]),
         ]
@@ -294,7 +294,7 @@ def test_a_malformed_link_does_not_stop_the_run(cfg, tmp_path):
     o = opening(org="", url=bad, more_urls=[bad])
     (row,) = listed(cfg, o, path=tmp_path / "s.json")
     page.render([row], [], cfg, TODAY)
-    page.brief([row], [], cfg, TODAY)
+    hub.text_of([row], cfg, TODAY, TODAY)
 
 
 def test_any_error_in_one_source_stays_its_own(cfg, monkeypatch):
@@ -406,7 +406,7 @@ def test_who_may_apply(cfg, text, bottom):
     assert judge(opening(text=text), cfg, TODAY).bottom is bottom
 
 
-# -- 22, 24: counting and the brief ---------------------------------------------------------------
+# -- 22, 24: counting and the hub -----------------------------------------------------------------
 
 
 def test_publishers_are_counted_once_and_only_if_they_answered():
@@ -426,10 +426,14 @@ def test_a_source_with_nothing_says_so(cfg, tmp_path):
     assert status["Acme"].text == "nothing listed"
 
 
-def test_the_brief_is_safe_to_paste(cfg):
+def test_what_the_hub_gets_is_safe_to_paste(cfg):
     o = opening("AI <img src=x onerror=alert(1)> Intern", org="A\nB", url="javascript:alert(1)")
-    text = page.brief([Row("1", judge(o, cfg, TODAY), new=True)], [], cfg, TODAY)
-    assert "javascript:" not in text and "<img" not in text and text.count("\n") == 2
+    row = Row("1", judge(o, cfg, TODAY), first_seen=TODAY)
+    empty = hub.text_of([], cfg, TODAY, TODAY)
+    text = hub.text_of([row], cfg, TODAY, TODAY)
+    assert "A B" in text and "javascript:" not in text and "<img" not in text
+    # A line for the brief and two boxes, where the empty one has "(none)" twice.
+    assert text.count("\n") == empty.count("\n") + 1
 
 
 # -- after the review ------------------------------------------------------------------------------

@@ -215,7 +215,7 @@ def test_part_time_in_the_text_is_no_clash_with_the_term(cfg, text):
 
 def test_the_length_is_shown_beside_the_term_and_in_weeks(cfg):
     assert "6 months" in why(match(cfg, "This is a 6-month internship starting January 2027."))
-    assert "you want 5 weeks at most" in why(match(cfg, "A 6-month internship starting July 2027"))
+    assert "over 8 weeks: ask" in why(match(cfg, "A 6-month internship starting July 2027"))
 
 
 def test_a_technical_subject_that_is_only_desired(cfg):

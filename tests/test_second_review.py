@@ -125,7 +125,7 @@ def test_a_student_job_of_a_few_days_a_week_is_part_time_whatever_the_field_says
         judge(opening("Student till IT & Tech-support", text, **at), cfg, TODAY).kind == "part_time"
     )
     text = "Du jobbar 5 dagar i veckan, 40 timmar i veckan"
-    assert isinstance(judge(opening("Student till IT-support", text, **at), cfg, TODAY), Left)
+    assert judge(opening("Student till IT-support", text, **at), cfg, TODAY).kind == "job"
 
 
 def test_swedish_student_titles_and_texts(cfg):
@@ -225,7 +225,7 @@ def test_graduation_seasons_are_not_when_the_work_is(cfg):
         "You will graduate between fall 2027 and summer 2028."
     )
     m = judge(opening("Product Management Intern (2027)", text), cfg, TODAY)
-    assert m.bottom and "12 weeks in summer 2027" in why(m)
+    assert m.ask and "12 weeks in summer 2027" in why(m)
 
 
 @pytest.mark.parametrize(

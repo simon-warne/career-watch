@@ -290,6 +290,82 @@ def arbetsformedlingen(text: str, spec: dict) -> list[Opening]:
     return out
 
 
+def _boards_date(value: str | None, spec: dict, more: str = "") -> Deadline:
+    """A closing date that a list has copied from the organiser, and may have wrong."""
+    due = from_field("closes", value)
+    note = f"{spec['name']}'s date, so check it on the organiser's page{more}"
+    return replace(due, note=note) if due.day else due
+
+
+def internradar(text: str, spec: dict) -> list[Opening]:
+    """Titles without descriptions. `only`: its types. `countries`: where they may be, except for
+    the fields in `everywhere`."""
+    out, rows = [], pick(load(text), "roles")
+    if rows and not {x["type"] for x in rows} & {*spec["only"]}:
+        raise ParseError(f"no {' or '.join(spec['only'])} among the types")
+    for x in rows:
+        near = x["countryName"] in spec["countries"] or x["field"] in spec["everywhere"]
+        if x["type"] not in spec["only"] or not near:
+            continue
+        opens, status = x.get("opens"), x["status"]
+        later = f"; opens {opens}" if opens and status == "soon" else ""
+        due = _boards_date(x.get("closes"), spec, later)
+        if due.status == "unknown" and status == "soon":
+            due = Deadline(
+                "not_open", quote="status: soon" + (f", opens: {opens}" if opens else "")
+            )
+        elif due.status == "unknown" and status == "rolling":
+            due = Deadline("rolling", quote="status: rolling")
+        out.append(
+            Opening(
+                title=clean(x["title"]),
+                org=clean(x["company"]),
+                url=x["posting"],
+                source=spec["name"],
+                text=clean(x.get("pay") or ""),
+                places=[f"{x['city']}, {x['countryName']}"],
+                deadline=due,
+                kind="internship" if x["type"] == "Internship" else None,
+                posted=day(x.get("posted") or x.get("added")),
+                title_only=True,
+                board=True,
+                links=[(spec["name"], x["rolePage"])],
+            )
+        )
+    return out
+
+
+VELETA_KINDS = {"Spring week": "spring_week", "Summer internship": "internship"}
+
+
+def veleta(text: str, spec: dict) -> list[Opening]:
+    """Programmes in the UK that are open now. The coming ones have only estimated dates."""
+    rows = pick(load(text), "programmes")
+    if rows and not {x["status"] for x in rows} & {"Open", "Closed", "Opening soon"}:
+        raise ParseError("no status that we know")
+    out = []
+    for x in rows:
+        if x["status"] != "Open":
+            continue
+        out.append(
+            Opening(
+                title=clean(x["programme"]),
+                org=clean(x["firm"]),
+                url=x["apply_link"],
+                source=spec["name"],
+                text=f"Eligibility: {clean(x['eligibility'])}" if x.get("eligibility") else "",
+                places=["United Kingdom"],
+                deadline=_boards_date(x.get("closes"), spec),
+                kind=VELETA_KINDS.get(x["type"]),
+                posted=None if x.get("opens_is_estimate") else day(x.get("opens")),
+                title_only=True,
+                board=True,
+                links=[(spec["name"], x["page"])],  # its terms ask for a link back
+            )
+        )
+    return out
+
+
 def page(text: str, spec: dict) -> list[Opening]:
     """A programme page: each item is the text between two phrases named in config.yaml.
 

@@ -7,8 +7,8 @@ import yaml
 from career_watch.sources import PARSERS
 
 NEEDED = (
-    "me calendar points title_points kinds never senior not_for_me fields places language_words "
-    "sources"
+    "me calendar points sections full_time title_points kinds never senior not_for_me fields "
+    "places language_words sources"
 ).split()
 
 
@@ -31,9 +31,14 @@ def load_config(path: str | Path, my: str | Path | None = None) -> dict:
     beside = [Path(path).parent / name for name in ("my.yaml", "my.example.yaml")]
     my = my or next((p for p in beside if p.exists()), None)
     cfg = _read(path) | (_read(my) if my else {})
+    cfg["sources"] = (cfg.get("sources") or []) + (cfg.get("more_sources") or [])
+    cfg["by_hand"] = (cfg.get("by_hand") or []) + (cfg.get("more_by_hand") or [])
     missing = [k for k in NEEDED if not cfg.get(k)]
     if missing:
         raise ConfigError(f"{path}: missing {', '.join(missing)}")
+    placed = [k for s in cfg["sections"].values() for k in s["kinds"]]
+    if wrong := {k for k in {*placed, *cfg["points"]["kind"]} if placed.count(k) != 1}:
+        raise ConfigError(f"{path}: sections: {', '.join(sorted(wrong))} must stand in exactly one")
     names = [s.get("name") for s in cfg["sources"]]
     for s in cfg["sources"]:
         if s.get("type") not in PARSERS or not s.get("name"):

@@ -16,11 +16,21 @@ me:
   # true: programmes only for women are left out. If only the name says so, they go to the bottom.
   hide_women_only: false
 
+# More sources, in the same form as `sources` in config.yaml. For those that say where you study.
+more_sources: []
+# A `type` that career-watch lacks can have its parser in my_parsers.py beside this file:
+# PARSERS = {"mytype": a function (text, spec) that returns a list of Opening}.
+# more_by_hand: rows like `by_hand` in config.yaml, for pages only you read.
+
+# A Markdown file for your own notes or routines: what is new, what closes soon, and boxes to tick
+# for a like or a dislike. Empty: output/openings.md.
+hub_file: ""
+
 calendar:
   # Events and competitions before this day rank down.
   events_from: 2027-01-10
-  # Summer work: the longest that suits you.
-  summer: {year: 2027, max_weeks: 5}
+  # Summer work: the most weeks that fit. Longer without fixed dates: "Ask about dates".
+  summer: {year: 2027, max_weeks: 8}
   # When you're away. Clash: bottom of the list. Only the "maybe" days: a small penalty.
   busy:
     - {name: a trip, from: 2027-08-05, to: 2027-09-05, maybe_from: 2027-07-20}

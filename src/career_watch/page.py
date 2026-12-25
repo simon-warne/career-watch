@@ -1,4 +1,4 @@
-"""Write output/index.html and output/brief.md. Everything from a listing is escaped."""
+"""Write output/index.html. Everything from a listing is escaped."""
 
 import base64
 import hashlib
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from career_watch.fit import KIND_NAMES
 from career_watch.store import Row
-from career_watch.text import host
+from career_watch.text import host, slug
 
 HERE = Path(__file__).parent
 FIELD_NAMES = {
@@ -38,6 +38,7 @@ class SourceStatus:
     warning: str | None = None
     board: bool = False
     publisher: str = ""  # AISafety.com's three lists are one publisher
+    may_be_empty: bool = False  # a calendar with nothing coming up is no fault
 
     @property
     def text(self) -> str:
@@ -69,75 +70,240 @@ def rank(rows: list[Row]) -> list[Row]:
     return sorted(rows, key=key)
 
 
-def groups(rows: list[Row], cfg: dict, today: date) -> list[tuple[str, list[Row], bool]]:
-    """(heading, rows, folded). Soonest first where the deadline is close, else best first."""
-    ranked = rank(rows)
-    bottom = [r for r in ranked if r.match.bottom]
-    weak = [r for r in ranked if not r.match.bottom and r.match.score < cfg["weak_below"]]
-    main = [r for r in ranked if not r.match.bottom and r.match.score >= cfg["weak_below"]]
-    soon = cfg["closing_soon_days"]
-
-    def part(*names: str) -> list[Row]:
-        return [r for r in main if due_group(r, today, soon) in names]
-
-    closing = sorted(part("soon"), key=lambda r: r.match.opening.deadline.day)
-    return [
-        (f"Closing within {soon} days", closing, False),
-        ("Deadline later, or rolling", part("date", "rolling"), False),
-        ("Deadline unknown: check the listing", part("unknown"), False),
-        ("Not open yet", part("not_open"), False),
-        ("Weak matches", weak, True),
-        ("Doesn't fit you", bottom, True),
-    ]
+@dataclass
+class Fold:
+    name: str
+    rows: list[Row]
+    more: int = 0  # how many rank below the ones shown
 
 
-def render(rows: list[Row], sources: list[SourceStatus], cfg: dict, today: date) -> str:
+@dataclass
+class Section:
+    name: str
+    main: list[Row]
+    folds: list[Fold]
+
+    @property
+    def listed(self) -> list[Row]:
+        """What is worth acting on: all but the weak matches and those that don't fit."""
+        return self.main + [r for f in self.folds if f.name in (ASK, FULL_TIME) for r in f.rows]
+
+
+ASK = "Ask about dates"
+FULL_TIME = "Full-time: would mean pausing a programme"
+
+
+def sections(rows: list[Row], cfg: dict) -> list[Section]:
+    """The page, best first in each part (PRD-v2 §3). Every row stands in one place."""
+    ranked, most = rank(rows), cfg["full_time"]["shown"]
+    found = []
+    for name, rules in cfg["sections"].items():
+        parts: dict[str, list[Row]] = {}
+        always = rules.get("always", [])
+        weak_name = "Saved: elsewhere, with fewer points" if always else "Weak matches"
+        for r in ranked:
+            m = r.match
+            if m.section != name or r.vote == "dislike":
+                continue
+            if m.bottom:
+                part = "Doesn't fit you"
+            elif m.full_time:
+                part = FULL_TIME
+            elif m.ask:
+                part = ASK
+            elif m.score >= cfg["weak_below"] or m.place in always:
+                part = "main"
+            else:
+                part = weak_name
+            parts.setdefault(part, []).append(r)
+        folds = [
+            Fold(n, parts[n]) for n in (ASK, FULL_TIME, weak_name, "Doesn't fit you") if n in parts
+        ]
+        for f in folds:
+            if f.name == FULL_TIME:
+                below = f.rows[most:]
+                liked = [r for r in below if r.vote == "like"]
+                f.rows, f.more = f.rows[:most] + liked, len(below) - len(liked)
+        found.append(Section(name, parts.get("main", []), folds))
+    return found
+
+
+def on_page(rows: list[Row], cfg: dict) -> list[Row]:
+    """All rows but the full-time jobs that rank below the ones shown."""
+    placed = sections(rows, cfg)
+    return [r for s in placed for r in (*s.main, *(r for f in s.folds for r in f.rows))]
+
+
+def shortlist(rows: list[Row]) -> list[Row]:
+    """What you liked, soonest deadline first."""
+    liked = [r for r in rank(rows) if r.vote == "like"]
+    return sorted(liked, key=lambda r: r.match.opening.deadline.day or date.max)
+
+
+def closing(rows: list[Row], cfg: dict, today: date) -> list[Row]:
+    """Everything worth acting on whose deadline is close, soonest first."""
+    listed = [r for s in sections(rows, cfg) for r in s.listed]
+    soon = [r for r in rank(listed) if due_group(r, today, cfg["closing_soon_days"]) == "soon"]
+    return sorted(soon, key=lambda r: r.match.opening.deadline.day)
+
+
+def policy(served: bool) -> str:
+    """What the browser may do with the page: run its one script, and nothing from outside."""
+    digest = hashlib.sha256((HERE / "page.js").read_bytes()).digest()
+    return (
+        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; "
+        f"script-src 'sha256-{base64.b64encode(digest).decode()}'"
+        + ("; connect-src 'self'" if served else "")
+    )
+
+
+def render(
+    rows: list[Row],
+    sources: list[SourceStatus],
+    cfg: dict,
+    today: date,
+    *,
+    read: date | None = None,
+    gone: Iterable[dict] = (),
+    tips: Iterable[str] = (),
+    token: str | None = None,
+) -> str:
+    """The page. With a token it's the served one, whose buttons can save a vote."""
     template = (HERE / "page.html").read_text()
     script = (HERE / "page.js").read_text()
-    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    served = token is not None
     soon = cfg["closing_soon_days"]
-    parts = []
-    for name, group, folded in groups(rows, cfg, today):
-        if not group:
-            continue
-        body = "\n".join(_row(r, today, soon) for r in group)
-        head = f'<h2>{esc(name)}</h2> <span class="count">{len(group)}</span>'
-        if folded:
-            body = f'<details class="fold"><summary>{head}</summary>{body}</details>'
-        else:
-            body = head + body
-        parts.append(f"<section data-group>{body}</section>")
+    placed = sections(rows, cfg)
+    shown = on_page(rows, cfg)
+    parts = [_section(s, today, soon, served) for s in placed]
 
     failed = [s for s in sources if s.error]
     warned = [s for s in sources if s.warning]
     publishers = live(sources)
-    new = sum(r.new for r in rows)
-    summary = f"{nice(today)} · {len(rows)} openings from {len(publishers)} sources · {new} new"
+    new = sum(r.new for r in shown)
+    origin = f" from {len(publishers)} sources" if sources else ""
+    summary = f"{nice(today)} · {len(shown)} openings{origin} · {new} new"
+    old = read and read != today
+    if old:
+        summary += f" · list from {nice(read)}"
     warning = ""
     if failed or warned:
         names = ", ".join(esc(s.name) for s in failed + warned)
-        warning = f'<p class="warn">Could not be read properly today: {names}. Details below.</p>'
-    kinds = sorted({r.match.kind for r in rows})
+        when = f"on {nice(read)}" if old else "today"
+        warning = f'<p class="warn">Could not be read properly {when}: {names}. Details below.</p>'
+    kinds = sorted({r.match.kind for r in shown})
     fields = [f for f in cfg["points"]["field"] if any(r.match.field == f for r in rows)]
     places = [p for p in cfg["points"]["place"] if any(r.match.place == p for r in rows)]
     fill = {
-        "CSP": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; "
-        f"form-action 'none'; script-src 'sha256-{digest}'",
+        "CSP": policy(served),
+        "TOKEN": f'<meta name="vote-token" content="{esc(token)}">' if served else "",
         "SUMMARY": esc(summary),
         "WARNING": warning,
         "KINDS": _options({k: kind_name(k) for k in kinds}),
         "FIELDS": _options({f: field_name(f) for f in fields}),
         "PLACES": _options({p: PLACE_NAMES.get(p, p.capitalize()) for p in places}),
         "DUES": _options({k: v.format(days=soon) for k, v in DUE_NAMES.items()}),
-        "SECTIONS": "\n".join(parts) or "<section>Nothing found.</section>",
+        "NAV": "".join(
+            f'<a href="#{slug(s.name)}">{esc(s.name)} <span class="count">{len(s.main)}</span></a>'
+            for s in placed
+        ),
+        "SHORTLIST": _shortlist(shortlist(rows), list(gone), today, served),
+        "HIDDEN": _hidden([r for r in rank(rows) if r.vote == "dislike"], served),
+        "TIPS": "".join(f'<p class="tip">{esc(t)}</p>' for t in tips),
+        "CLOSING": _closing(closing(rows, cfg, today), today, soon),
+        "SECTIONS": "\n".join(parts),
         "SOURCES_COUNT": f"{len(sources)} checked, {len(publishers)} with something for you, "
-        f"{len(failed)} failed",
+        f"{len(failed)} failed"
+        if sources
+        else "shown after the next run",
         "SOURCES": "\n".join(_source(s) for s in sources),
         "SCRIPT": script,
     }
     for key, value in fill.items():
         template = template.replace("{{" + key + "}}", value, 1)
     return template
+
+
+def _section(s: Section, today: date, soon: int, served: bool) -> str:
+    main = "\n".join(_row(r, today, soon, served) for r in s.main)
+    body = f"<div data-group>{main or EMPTY}</div>"
+    for f in s.folds:
+        more = f'<p class="muted">{f.more} more rank below these.</p>' if f.more else ""
+        body += (
+            f'<details class="fold" data-group><summary><h3>{esc(f.name)}</h3> '
+            f'<span class="count">{len(f.rows)}</span></summary>'
+            + "\n".join(_row(r, today, soon, served) for r in f.rows)
+            + f"{more}</details>"
+        )
+    head = f'<h2>{esc(s.name)}</h2> <span class="count">{len(s.main)}</span>'
+    return f'<section id="{slug(s.name)}">{head}{body}</section>'
+
+
+EMPTY = '<p class="muted">Nothing here right now.</p>'
+
+
+def _line(r: Row, today: date) -> str:
+    """A link down to the row, with its day."""
+    o = r.match.opening
+    if day := o.deadline.day:
+        left = (day - today).days
+        when = "today" if left == 0 else "tomorrow" if left == 1 else f"in {left} days"
+        due = f'<span class="day">{day:%a} {day.day} {day:%b}<small>{when}</small></span>'
+    else:
+        name = {"rolling": "rolling", "not_open": "not open yet"}.get(o.deadline.status, "no date")
+        due = f'<span class="muted">{name}</span>'
+    return (
+        f'<li data-for="o-{r.id}">{due}<span><a href="#o-{r.id}">{esc(o.title)}</a>'
+        f"<small>{esc(r.match.section)}</small></span></li>"
+    )
+
+
+def _button(id_: str, vote: str, text: str, name: str = "", pressed: bool | None = None) -> str:
+    state = "" if pressed is None else f' aria-pressed="{str(pressed).lower()}"'
+    label = f' aria-label="{esc(f"{text}: {name}")}"' if name else ""
+    return (
+        f'<button type="button" data-id="{esc(id_)}" data-vote="{vote}"{state}{label}>'
+        f"{esc(text)}</button>"
+    )
+
+
+def _shortlist(rows: list[Row], gone: list[dict], today: date, served: bool) -> str:
+    if not rows and not gone:
+        return ""
+    lines = [_line(r, today) for r in rows]
+    for v in gone:
+        remove = _button(v["id"], "", "Remove", v["title"]) if served else ""
+        lines.append(
+            f'<li><span class="muted">no longer listed</span><span>{_link(v["url"], v["title"])}'
+            f"<small>{esc(v['org'])}</small>{remove}</span></li>"
+        )
+    head = f'<h2>Shortlist</h2> <span class="count">{len(lines)}</span>'
+    return f'<section id="shortlist">{head}<ul class="closing">{"".join(lines)}</ul></section>'
+
+
+def _hidden(rows: list[Row], served: bool) -> str:
+    if not rows:
+        return ""
+    lines = "".join(
+        f"<li>{_link(r.match.opening.url, r.match.opening.title)} "
+        f'<span class="muted">{esc(r.match.opening.org)}</span> '
+        + (_button(r.id, "", "Undo", r.match.opening.title) if served else "")
+        + "</li>"
+        for r in rows
+    )
+    head = f'<h2>Hidden by you</h2> <span class="count">{len(rows)}</span>'
+    return (
+        f'<section><details class="fold" id="hidden"><summary>{head}</summary>'
+        f'<ul class="hidden-rows">{lines}</ul></details></section>'
+    )
+
+
+def _closing(rows: list[Row], today: date, soon: int) -> str:
+    if not rows:
+        return ""
+    lines = [_line(r, today) for r in rows]
+    head = f'<h2>Closing within {soon} days</h2> <span class="count">{len(rows)}</span>'
+    return f'<section id="closing">{head}<ul class="closing">{"".join(lines)}</ul></section>'
 
 
 def esc(text: object) -> str:
@@ -158,13 +324,13 @@ def _options(names: dict[str, str]) -> str:
     return "".join(options)
 
 
-def _is_web(url: str) -> bool:
+def is_web(url: str) -> bool:
     return bool(host(url)) and url.lower().startswith(("https://", "http://"))
 
 
 def _link(url: str, text: str) -> str:
-    if not _is_web(url):
-        return esc(text)
+    if not is_web(url):
+        return f'<span class="name">{esc(text)}</span>'
     return f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer">{esc(text)}</a>'
 
 
@@ -176,7 +342,7 @@ def where(row: Row) -> str:
     return " / ".join(named) or "place not stated"
 
 
-def _row(row: Row, today: date, soon: int) -> str:
+def _row(row: Row, today: date, soon: int, served: bool = False) -> str:
     m, o = row.match, row.match.opening
     group = due_group(row, today, soon)
     about = [o.org or f"via {o.source}", kind_name(m.kind), where(row)]
@@ -185,11 +351,11 @@ def _row(row: Row, today: date, soon: int) -> str:
             nice(o.starts) + (f" to {nice(o.ends)}" if o.ends not in (None, o.starts) else "")
         )
     if row.stale_since:
-        about.append(f"source not readable today, last seen {nice(row.stale_since)}")
+        about.append(f"source not readable, last seen {nice(row.stale_since)}")
     reasons = "".join(f"<li>{n:+d} {esc(why)}</li>" for n, why in m.points)
     says = f"<p>Same application: {esc('; '.join(o.also))}</p>" if o.also else ""
     if o.deadline.quote and re.match(r"[\w' ]+: 20\d\d-", o.deadline.quote):
-        given = f"Deadline as {o.source}'s data gives it: “{o.deadline.quote}”"
+        given = f"Deadline as {o.deadline.source or o.source}'s data gives it: “{o.deadline.quote}”"
         says += f"<p>{esc(given)}</p>"
     elif o.deadline.quote:
         says += f"<p>Deadline, in the source's words: “{esc(o.deadline.quote)}”</p>"
@@ -199,6 +365,12 @@ def _row(row: Row, today: date, soon: int) -> str:
     data = f'data-kind="{esc(m.kind)}" data-field="{esc(m.field)}" data-place="{esc(m.place)}"'
     data += f' data-due="{group}"' + (' data-new="1"' if row.new else "")
     new = '<span class="new">new</span>' if row.new else ""
+    vote = ""
+    if served:
+        vote = (
+            f'<div class="vote">{_button(row.id, "like", "Like", o.title, row.vote == "like")}'
+            f"{_button(row.id, 'dislike', 'Dislike', o.title)}</div>"
+        )
     return (
         f'<article id="o-{row.id}" {data}>'
         f'<div class="score" title="Points">{m.score}</div>'
@@ -207,6 +379,7 @@ def _row(row: Row, today: date, soon: int) -> str:
         f'<div class="about"><details class="why"><summary>'
         f"{esc(' · '.join(a for a in about if a))}</summary>"
         f"<ul>{reasons}</ul>{says}<p>Listed by: {links} · ID {row.id}</p></details></div>"
+        f"{vote}"
         "</article>"
     )
 
@@ -237,43 +410,3 @@ def _source(s: SourceStatus) -> str:
         f'<tr><td>{esc(s.name)}</td><td class="n">{s.read}</td><td class="n">{s.shown}</td>'
         f"<td{css}>{esc(s.text)}</td></tr>"
     )
-
-
-def brief(rows: list[Row], sources: list[SourceStatus], cfg: dict, today: date) -> str:
-    """At most 10 lines, for the daily or weekly brief to read."""
-    shown = groups(rows, cfg, today)
-    closing = shown[0][1]
-    fresh = [r for r in rank(rows) if r.new and not r.match.bottom and r not in closing]
-    fresh = [r for r in fresh if r.match.score >= cfg["weak_below"]]
-    best = sorted(rank(closing)[:5], key=lambda r: r.match.opening.deadline.day)
-    failed = [s.name for s in sources if s.error or s.warning]
-    lines = [f"**Openings, {nice(today)}:** {len(closing)} close within 14 days, {len(fresh)} new."]
-    lines[0] = lines[0].replace("14 days", f"{cfg['closing_soon_days']} days")
-    lines += [f"- {_brief_due(r)} · {_brief_name(r)}" for r in best]
-    lines += [f"- New · {_brief_name(r)} · {_brief_due(r)}" for r in fresh[:3]]
-    if failed:
-        lines.append(f"- Not readable today: {', '.join(failed[:5])}")
-    return "\n".join(lines[:10]) + "\n"
-
-
-def _brief_name(row: Row) -> str:
-    o = row.match.opening
-    title = _plain(o.title).replace("[", "(").replace("]", ")")
-    url = re.sub(r"[\s)<>]", lambda m: f"%{ord(m[0]):02X}", o.url)
-    name = f"[{title}]({url})" if _is_web(o.url) else title
-    return name + (f", {_plain(o.org)}" if o.org else "")
-
-
-def _plain(text: str) -> str:
-    """One line, and no HTML: the brief gets pasted into other notes."""
-    return " ".join(text.replace("<", "‹").replace(">", "›").split())
-
-
-def _brief_due(row: Row) -> str:
-    d = row.match.opening.deadline
-    if d.day:
-        earlier = ", may close earlier" if d.rolling else ""
-        return f"{d.day:%a} {d.day.day} {d.day:%b} ({d.time or 'time unknown'}{earlier})"
-    if d.month_day:
-        return f"deadline {_day_month(d.month_day)}, no year given"
-    return {"rolling": "rolling", "not_open": "not open yet"}.get(d.status, "deadline unknown")

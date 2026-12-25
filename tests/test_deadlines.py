@@ -81,3 +81,9 @@ def test_a_date_without_a_quote_cannot_exist():
         Deadline("date", day=date(2027, 1, 1))
     with pytest.raises(ValueError):
         Deadline("unknown", day=date(2027, 1, 1), quote="x")
+
+
+@pytest.mark.parametrize("year", ["2027 ", "2027: ", ""])
+def test_a_year_may_stand_between_the_period_and_its_dates(year):
+    d = find_deadline(f"Application period {year}12 January to 21 February 2027.")
+    assert d.day == date(2027, 2, 21) and "21 February 2027" in d.quote

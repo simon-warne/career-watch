@@ -1,4 +1,4 @@
-"""Company job feeds: Greenhouse, Lever, Ashby, Teamtailor and Personio.
+"""Company job feeds: Greenhouse, Lever, Ashby, Teamtailor and Personio, and one company's page.
 
 Each parse function takes the feed's text and returns every published job in it.
 """
@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
 
-from career_watch.deadlines import Deadline, find_deadline, from_field, with_time
+from career_watch.deadlines import DATE, Deadline, date_of, find_deadline, from_field, with_time
 from career_watch.model import Opening
 from career_watch.text import clean, html_to_text
 
@@ -180,6 +180,42 @@ def personio(text: str, spec: dict) -> list[Opening]:
             )
         )
     return jobs
+
+
+def soderberg(text: str, spec: dict) -> list[Opening]:
+    """The page holds its list of jobs as JSON inside a string in a script."""
+    start = re.search(r"window\.__PRELOADED_STATE__\s*=\s*", text)
+    if not start:
+        raise ParseError("no list of jobs in the page")
+    try:
+        state, _ = json.JSONDecoder().raw_decode(text, start.end())
+    except ValueError as e:
+        raise ParseError(f"the list of jobs can't be read ({e})") from e
+    jobs = []
+    for job in pick(pick(pick(load(state), "pageContent"), "openPositionsListing"), "items"):
+        where = [(x.get("city"), x.get("country")) for x in job.get("locations") or []]
+        jobs.append(
+            Opening(
+                title=clean(job["heading"]),
+                org=spec["name"],
+                url=job["url"],
+                source=spec["name"],
+                text=clean(job.get("description") or ""),
+                places=split_places([", ".join(p for p in place if p) for place in where]),
+                deadline=_written_day("lastApplicationDate", job.get("lastApplicationDate")),
+            )
+        )
+    return jobs
+
+
+def _written_day(name: str, value: str | None) -> Deadline:
+    """A field with a date in words: "15 jan. 2027"."""
+    if not value:
+        return Deadline()
+    m = re.fullmatch(DATE, value.strip(), re.IGNORECASE)
+    if day := date_of(m) if m else None:
+        return Deadline("date", day, quote=f"{name}: {value}")
+    return Deadline(note=f'{name} is "{value}"')
 
 
 def _xml(text: str, root_tag: str) -> ET.Element:

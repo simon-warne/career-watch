@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from career_watch.deadlines import Deadline
-from career_watch.fit import Left, Match, demands
+from career_watch.fit import ELIGIBILITY, Left, Match, demands
 from career_watch.model import Opening
 from career_watch.text import host, slug, url_key
 
@@ -35,6 +35,21 @@ def name_key(o: Opening) -> str | None:
         for name in countries - {""}:
             title = re.sub(rf"(?<=\S)\s+{re.escape(name)}$", "", title)
     return f"{org}|{title}" if org and title else None
+
+
+def event_key(o: Opening) -> str | None:
+    """Two calendars seldom name the same organiser, but the title and the day are the same."""
+    if o.kind not in ("event", "hackathon") or not o.starts:
+        return None
+    title = " ".join(w for w in slug(o.title).split() if not re.fullmatch(r"20\d\d", w))
+    return f"event|{title}|{o.starts}" if title else None
+
+
+def _towns(o: Opening) -> set[str]:
+    """Every part of the places but the country; "online" if it has no other place."""
+    parts = {slug(part) for place in o.places for part in place.split(",")} - {""}
+    towns = {CITY_NAMES.get(part, part) for part in parts} - {*COUNTRY_CODES}
+    return towns or ({"online"} if o.remote else set())
 
 
 # As slug() writes them.
@@ -86,12 +101,15 @@ def merge(
     asked = {id(o): demands(m) for o, m in judged}
     over = {id(o) for o, m in judged if isinstance(m, Left) and m.why == "deadline passed"}
     closed: set[int] = set()  # their spots in `merged`
-    for o in sorted((o for o, _ in judged), key=lambda o: (o.board, -score[id(o)])):
+    kinds = {id(o): m.kind for o, m in judged if isinstance(m, Match) and m.kind != "job"}
+    titled: list[str | None] = []  # what the leading ad's own title says it is
+    # A title without its ad has nothing to lose points on, so an ad that was read goes first.
+    for o in sorted((o for o, _ in judged), key=lambda o: (o.board, o.title_only, -score[id(o)])):
         links = {url_key(u) for u in (o.url, *o.more_urls)} - {None}
         spot = next(
             (
                 i
-                for key in (*sorted(links), name_key(o))
+                for key in (*sorted(links), name_key(o), event_key(o))
                 if key
                 for i in by_key.get(key, [])
                 if _same(merged[i], o, by_link=key in links)
@@ -103,12 +121,14 @@ def merge(
         if spot is None:
             merged.append(replace(o, links=list(o.links), places=list(o.places)))
             asks.append(asked[id(o)])
+            titled.append(kinds.get(id(o)))
             if id(o) in over:
                 closed.add(len(merged) - 1)
             spot = len(merged) - 1
         else:
-            merged[spot] = _join(merged[spot], o)
-        for key in links | {name_key(o)} - {None}:
+            named = o.title_only and titled[spot]
+            merged[spot] = _join(merged[spot], replace(o, kind=None) if named else o)
+        for key in links | {name_key(o), event_key(o)} - {None}:
             if spot not in by_key.setdefault(key, []):
                 by_key[key].append(spot)
     return merged
@@ -127,6 +147,8 @@ def _same(a: Opening, b: Opening, by_link: bool) -> bool:
         if by_link and a.deadline.day and url_key(a.url) == url_key(b.url):
             return True
         return a.starts == b.starts and name_key(a) == name_key(b)
+    if event_key(a) and event_key(a) == event_key(b):
+        return bool(_towns(a) & _towns(b))
     return name_key(a) == name_key(b) or (by_link and _same_thing(a, b))
 
 
@@ -162,13 +184,16 @@ def _join(a: Opening, b: Opening) -> Opening:
     if other.day and b.posted and other.day < b.posted:
         pass  # a typo
     elif other.status in ("date", "rolling") and due.status == "unknown":
-        due = replace(other, note=f"from {b.source}, not on the organiser's own page")
+        note = f"from {b.source}, not on the organiser's own page"
+        due = replace(other, note=note, source=other.source or b.source)
     elif due.day and other.day and due.day != other.day:
         due = replace(due, note=f"{b.source} says {other.day}")
     elif due.status == "rolling" and other.day:
         said = f"{b.source} says {other.day}"
         due = replace(due, note=f"{due.note}; {said}" if due.note else said)
     title, other_title = a.title, []
+    who = ELIGIBILITY.search(b.text)
+    text = f"{a.text}\n{who[0]}" if who and not ELIGIBILITY.search(a.text) else a.text
     if b.source == a.source and name_key(b) != name_key(a):
         other_title = [b.title]
     elif b.source == a.source and slug(b.title) != slug(a.title):
@@ -180,6 +205,7 @@ def _join(a: Opening, b: Opening) -> Opening:
     return replace(
         a,
         title=title,
+        text=text,
         also=a.also + other_title,
         links=links,
         places=places,
@@ -201,6 +227,10 @@ class Row:
     new: bool = False
     stale_since: date | None = None  # its source failed today; last seen on this day
     was_due: date | None = None  # it had this deadline, now passed, and no longer states one
+    vote: str | None = None  # like or dislike
+    first_seen: date | None = None
+    late: bool = False  # first seen on a Sunday after the sweep had read the list
+    was: list[str] = dataclasses.field(default_factory=list)  # IDs of rows that became part of it
 
 
 class Store:
@@ -210,7 +240,9 @@ class Store:
         self.path = path
         self.openings: dict[str, dict] = data.get("openings", {})
         self.counts: dict[str, int] = data.get("counts", {})
+        self.last: dict = data.get("last", {})  # the day, the sources and what was new
         self.first_run = not data
+        self.late = False  # set by a run that comes after the sweep
         self.added = 0
 
     @classmethod
@@ -219,7 +251,7 @@ class Store:
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        data = {"counts": self.counts, "openings": self.openings}
+        data = {"counts": self.counts, "last": self.last, "openings": self.openings}
         temporary = self.path.with_suffix(".tmp")
         temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1, default=str))
         temporary.replace(self.path)
@@ -237,7 +269,10 @@ class Store:
                 known.setdefault(key, []).append(id_)
         rows: dict[str, Row] = {}
         kept: dict[str, dict] = {}
-        for m, keys, id_ in _recognise(matches, known, self._closed(today)):
+        closed = self._closed(today)
+        paired = recognise(matches, known, closed)
+        taken = {id_ for *_, id_ in paired}
+        for m, keys, id_ in paired:
             new = id_ is None
             if new:
                 id_ = _new_id(keys, {*self.openings, *rows})
@@ -245,8 +280,14 @@ class Store:
             elif self._lost_a_source(id_, m, failed):
                 continue  # kept below, as last seen with all its sources
             first = today.isoformat() if new else self.openings[id_]["first_seen"]
-            rows[id_] = Row(id_, m, new and not self.first_run)
+            rows[id_] = Row(
+                id_, m, new and not self.first_run, first_seen=date.fromisoformat(first)
+            )
+            if not new:
+                rows[id_].was = self._merged_into(id_, m, keys, known, taken, closed)
             kept[id_] = _record(m.opening, keys, first, today)
+            if self.late if new else self.openings[id_].get("late"):
+                rows[id_].late = kept[id_]["late"] = True
             if not new and (due := self._was_due(id_, m, today)):
                 rows[id_].was_due = due
                 kept[id_]["was_due"] = due.isoformat()
@@ -257,10 +298,27 @@ class Store:
                 continue
             m = judge(revive(record["opening"]))
             if isinstance(m, Match):
-                rows[id_] = Row(id_, m, stale_since=date.fromisoformat(record["last_seen"]))
+                first, last = (date.fromisoformat(record[k]) for k in ("first_seen", "last_seen"))
+                late = record.get("late", False)
+                rows[id_] = Row(id_, m, stale_since=last, first_seen=first, late=late)
                 kept[id_] = record
         self.openings = kept
         return list(rows.values())
+
+    def _merged_into(self, id_, m: Match, keys, known, taken, closed) -> list[str]:
+        """Rows that are part of this one since this run: it has a key that only they had."""
+        found = []
+        for key in keys:
+            owners = known.get(key, [])
+            if key in self.openings[id_]["keys"]:
+                continue
+            if _level(key) == "link:" and len(owners) > 1:
+                continue
+            for x in owners:
+                next_round = x in closed and _next_round(m.opening, closed[x])
+                if x not in taken and x not in found and not next_round:
+                    found.append(x)
+        return found
 
     def _was_due(self, id_: str, m: Match, today: date) -> date | None:
         """The deadline an opening had before its listing stopped saying one, for two months."""
@@ -282,15 +340,18 @@ class Store:
         return bool((before - {source for source, _ in m.opening.links}) & failed)
 
 
-def _recognise(matches: list[Match], known: dict[str, list[str]], closed: dict[str, Opening]):
-    """Pair each opening with its earlier ID: the same round first, then the same page and title,
-    then a link of its own."""
-    keyed = [(m, _keys(m.opening)) for m in matches]
+def recognise(matches: list[Match], known: dict[str, list[str]], closed: dict[str, Opening]):
+    """Pair each opening with its earlier ID: the same round on the same page first, then the same
+    round by name (two cities may share it), then the same page and title, then a link of its own.
+    """
+    keyed = [(m, keys_of(m.opening)) for m in matches]
     ids: dict[int, str] = {}
-    for level in ("round:", "", "link:"):
+    for level, by_name in (("round:", False), ("round:", True), ("", False), ("link:", False)):
         for i, (m, keys) in enumerate(keyed):
             for key in keys:
                 if i in ids or _level(key) != level:
+                    continue
+                if level == "round:" and (key == _named_round(m.opening)) != by_name:
                     continue
                 owners = known.get(key, [])
                 free = [x for x in owners if x not in ids.values()]
@@ -314,14 +375,17 @@ def _level(key: str) -> str:
     return next((level for level in ("round:", "link:") if key.startswith(level)), "")
 
 
-def _keys(o: Opening) -> list[str]:
+def _named_round(o: Opening) -> str:
+    return f"round:{name_key(o)}|{o.deadline.day}|{o.starts}"
+
+
+def keys_of(o: Opening) -> list[str]:
     """What identifies an opening between runs. The deadline and start tell two rounds apart."""
     links = [url_key(url) for _, url in o.links]
-    shared = f"{name_key(o)}|{o.deadline.day}|{o.starts}"
     own = [f"{k}|{slug(o.title)}" for k in links if k] or [k for k in [name_key(o)] if k]
     rounds = [f"round:{k}|{o.deadline.day}|{o.starts}" for k in own]
-    if name_key(o) and f"round:{shared}" not in rounds:
-        rounds.append(f"round:{shared}")
+    if name_key(o) and _named_round(o) not in rounds:
+        rounds.append(_named_round(o))
     keys = [*rounds, *own, *(f"link:{k}" for k in links if k)]
     return keys or [f"{o.source}|{slug(o.title)}"]  # no organiser and no usable address
 

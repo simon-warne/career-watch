@@ -114,7 +114,7 @@ def test_a_changed_weight_changes_the_order(go, cfg):
     assert before[0].match.field != "quant" and after[0].match.field == "quant"
 
 
-# -- the page and the brief --------------------------------------------------------------------
+# -- the page -----------------------------------------------------------------------------------
 
 
 def row(cfg, title="AI Intern", n=0, new=False, **kw):
@@ -156,12 +156,7 @@ def test_every_row_has_a_link_and_a_deadline_text(cfg):
     for text in ("in 7 days · time unknown", "· 17:00", "deadline unknown", "rolling", "not open"):
         assert text in html
     heads = [h for h in re.findall(r"<h2>(.*?)</h2>", html)]
-    assert heads[:4] == [
-        "Closing within 14 days",
-        "Deadline later, or rolling",
-        "Deadline unknown: check the listing",
-        "Not open yet",
-    ]
+    assert heads[:6] == ["Closing within 14 days", *cfg["sections"]]
 
 
 def test_closing_soon_is_sorted_by_day_and_the_rest_by_points(cfg):
@@ -172,21 +167,6 @@ def test_closing_soon_is_sorted_by_day_and_the_rest_by_points(cfg):
         row(cfg, "AI Intern", 4),
     ]
     cfg["weak_below"] = 0
-    shown = {name: [int(r.id, 16) for r in rs] for name, rs, _ in page.groups(rows, cfg, TODAY)}
-    assert shown["Closing within 14 days"] == [1, 2]
-    assert shown["Deadline unknown: check the listing"] == [4, 3]
-
-
-def test_the_brief_is_at_most_ten_lines(cfg):
-    rows = [row(cfg, n=n, deadline=due(date(2026, 12, 24))) for n in range(20)]
-    rows += [row(cfg, n=n, new=True) for n in range(20, 40)]
-    text = page.brief(rows, [SourceStatus("X", error="down")], cfg, TODAY)
-    lines = text.strip().split("\n")
-    assert len(lines) == 10
-    assert "20 close within 14 days, 20 new" in lines[0]
-    assert "Thu 24 Dec (time unknown)" in lines[1] and "https://acme.se/" in lines[1]
-    assert "Not readable today: X" in lines[-1]
-
-
-def test_the_brief_with_nothing_to_say(cfg):
-    assert page.brief([], [], cfg, TODAY).count("\n") == 1
+    assert [int(r.id, 16) for r in page.closing(rows, cfg, TODAY)] == [1, 2]
+    (interns,) = [s for s in page.sections(rows, cfg) if s.name == "Internships"]
+    assert [int(r.id, 16) for r in interns.main] == [2, 4, 1, 3]

@@ -8,8 +8,9 @@ from career_watch import run
 from career_watch.config import load_config
 from career_watch.deadlines import Deadline, find_deadline
 from career_watch.fit import judge
+from career_watch.hub import text_of
 from career_watch.model import Opening
-from career_watch.page import SourceStatus, brief, render
+from career_watch.page import SourceStatus, render
 from career_watch.sources.feeds import deadline
 from career_watch.store import Store
 
@@ -85,10 +86,9 @@ def test_a_long_internship_always_says_how_long(cfg, title, text, said):
 
 def test_a_long_internship_in_only_terms_that_clash_ranks_down(cfg):
     text = "Winter/Spring (January - May 2027)\nSummer (May - September 2027)\n12 week internship"
-    points = dict((w, n) for n, w in match(cfg, text).points)
-    assert points["12 weeks, only in spring 2027 or summer 2027"] == -25
-    also_autumn = text + "\nAutumn (September - December 2027)"
-    assert match(cfg, also_autumn).score == match(cfg, text).score + 25
+    m = match(cfg, text)
+    assert m.ask and "12 weeks, only in spring 2027 or summer 2027" in why(m)
+    assert not match(cfg, text + "\nAutumn (September - December 2027)").ask
 
 
 def test_a_preferred_start_and_a_range_of_months_are_shown(cfg):
@@ -144,8 +144,8 @@ def test_a_date_without_a_year_is_named_in_the_row(cfg, tmp_path):
     rows = listed(cfg, tmp_path, opening(deadline=d, posted=date(2026, 12, 17)))
     page = render(rows, [SourceStatus("Acme", read=1)], cfg, TODAY)
     assert "the listing says 31 Dec, without a year" in page
-    rows[0].new, rows[0].match.points = True, [(90, "")]
-    assert "31 Dec, no year given" in brief(rows, [], cfg, TODAY)
+    rows[0].match.points = [(90, "")]
+    assert "31 Dec, no year given" in text_of(rows, cfg, TODAY, TODAY)
 
 
 def test_a_deadline_from_a_feed_says_whose_data_it_is(cfg, tmp_path):

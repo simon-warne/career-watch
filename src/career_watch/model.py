@@ -29,6 +29,9 @@ class Opening:
     more_urls: list[str] = dataclasses.field(default_factory=list)  # e.g. the employer's own link
     board: bool = False  # from a board, so the organiser's own listing wins on conflicts
     only_my_fields: bool = False  # the source's setting in config.yaml
+    title_only: bool = False  # the source gives no description, so only the title could be judged
+    label: str = ""  # the source's own label on it, such as "Partner exclusive"
+    skip: str = ""  # why it isn't for me: "not open to you" or "cancelled"
     also: list[str] = dataclasses.field(default_factory=list)  # titles sharing one application
     links: list[tuple[str, str]] = dataclasses.field(default_factory=list)  # (source, url)
 

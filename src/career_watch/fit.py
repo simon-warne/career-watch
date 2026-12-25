@@ -5,6 +5,7 @@ in: it scores nothing, or a small penalty that says "not stated".
 """
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
@@ -17,9 +18,10 @@ KIND_NAMES = {
     "startup_role": "startup or VC role",
     "spring_week": "spring week or insight event",
     "graduate": "graduate role",
+    "job": "job",
 }
 EVENTS = {"event", "hackathon", "competition", "spring_week"}
-WORK = {"internship", "programme", "startup_role", "graduate"}
+WORK = {"internship", "programme", "startup_role", "graduate", "job"}
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,10 @@ class Match:
     place: str
     points: list[tuple[int, str]] = field(default_factory=list)
     bottom: bool = False
+    ask: bool = False  # it may fit if the dates can move
+    full_time: bool = False  # a job that would mean pausing a programme
+    section: str = ""
+    asks: tuple[str, ...] = ()  # every reason, also those that cost nothing
 
     @property
     def score(self) -> int:
@@ -48,22 +54,30 @@ def judge(o: Opening, cfg: dict, today: date) -> Match | Left:
     if by_hand:
         o = _corrected(o, by_hand, today)
     o = fix_typo_deadline(o, today)
+    if o.skip:
+        return Left(o.skip)
     if word := _never(o.title, cfg):
         return Left(f'title says "{word}"')
     women = cfg["me"].get("hide_women_only") and _for_women(o)
+    who = ELIGIBILITY.search(o.text)
     if women == "only":
         return Left("only for women")
     place = place_tier(o, cfg)
-    kind = find_kind(o, place, cfg)
+    kind, ordinary = find_kind(o, cfg), False
+    if o.hours != "part_time" and _part_time_in_text(o.text):
+        o = replace(o, hours="part_time")
     if kind is None:
         worth_a_look = not o.only_my_fields or _in_my_fields(o.title, find_field(o, cfg), cfg)
-        if worth_a_look and FOR_STUDENTS.search(o.text):
+        if o.hours != "full_time" and worth_a_look and FOR_STUDENTS.search(o.text):
             return Left("maybe for students")
+        kind, ordinary = _ordinary_job(o, cfg), True
+    if kind is None:
         return Left("not a student opening")
     if word := _senior(o.title, kind, cfg):
         return Left(f'title says "{word}"')
-    if o.hours != "part_time" and _part_time_in_text(o.text):
-        o = replace(o, hours="part_time")
+    job = ordinary or kind == "startup_role"
+    if job and (_experience(o.text) or 0) > cfg["full_time"]["max_years"]:
+        return Left("job that wants more experience")
     if place == "outside" and not (
         kind == "programme" and o.funded and cfg["show_outside_if_funded"]
     ):
@@ -80,6 +94,10 @@ def judge(o: Opening, cfg: dict, today: date) -> Match | Left:
         return Left("already started")
 
     m = Match(o, kind, find_field(o, cfg), place)
+    m.full_time = kind == "job" or (kind == "startup_role" and o.hours != "part_time")
+    m.section = section_of(m, cfg)
+    if kind == "job" and o.hours is None and kind not in cfg["sections"][m.section]["kinds"]:
+        m.full_time = False  # a research assistant: often part-time, and the ad doesn't say
     p = cfg["points"]
     m.points.append((p["field"][m.field], m.field.replace("_", " and ").replace("ai", "AI")))
     m.points.append((p["place"][place], "place not stated" if not o.places else place))
@@ -93,37 +111,73 @@ def judge(o: Opening, cfg: dict, today: date) -> Match | Left:
     _languages(m, cfg)
     _when(m, term, cfg, today)
     _hours(m, p)
+    _junior(m, cfg)
+    if kind == "startup_role" and m.full_time and (no := _not_for_full_time(o, cfg)):
+        _bottom(m, p, f"full-time, {no}")
     _where_from(m, cfg)
     _eligible(m, cfg, today)
     _audience(m, cfg)
     if UNPAID.search(f"{o.title}\n{o.text}"):
         m.points.append((p["unpaid"], "unpaid"))
-    if any(not OPTIONAL.search(line) for line in LICENCE.findall(o.text)):
+    if any(not OPTIONAL.search(_line_of(found, o.text)) for found in LICENCE.finditer(o.text)):
         m.points.append((0, "asks for a driving licence"))
     if women:
         _bottom(m, p, "named for women, and the listing doesn't say whether others may apply")
+    if who:
+        m.points.append((0, f"eligibility: {who[1]}"))
+    _title_only(m)
     _age(m, term, cfg, today)
     if by_hand:
         _add_by_hand(m, by_hand, p)
     if o.only_my_fields and kind == "part_time" and not _in_my_fields(o.title, m.field, cfg):
         return Left("part-time job outside your fields")
+    m.asks = tuple(why for _, why in m.points)
     m.points = [(n, why) for n, why in m.points if n or SHOWN_AT_ZERO.search(why)]
     return m
 
 
 # Facts that cost and give nothing, but that you want to know.
 SHOWN_AT_ZERO = re.compile(
-    r"not stated|subject|of studies|just outside|\d (?:weeks|months)|preferred|licence|read by hand"
+    r"not stated|subject|of studies|just outside|\d (?:weeks|months)|preferred|licence|"
+    r"read by hand|full-time job|of experience|only the title|^eligibility:"
 )
+# A field of its own in Veleta's data: "Women", "Social mobility".
+ELIGIBILITY = re.compile(r"^Eligibility: (.+)$", re.MULTILINE)
+
+
+def _title_only(m: Match) -> None:
+    """A list without descriptions: nothing in the ad itself has been read or judged."""
+    if not m.opening.title_only:
+        return
+    why = "only the title was read"
+    said = any("length not stated" in reason for _, reason in m.points)
+    if m.kind == "internship" and not said and find_weeks(m.opening)[0] is None:
+        why += ", length not stated"
+    m.points.append((0, why))
+
+
+def section_of(m: Match, cfg: dict) -> str:
+    """Where it stands on the page. Research work is a project, not a job."""
+    for name, s in cfg["sections"].items():
+        if m.kind in ("part_time", "job") and has_word(m.opening.title, s.get("titles", [])):
+            return name
+    return next(name for name, s in cfg["sections"].items() if m.kind in s["kinds"])
 
 
 def _in_my_fields(title: str, field: str, cfg: dict) -> bool:
-    good = [row["any"] for row in cfg["title_points"] if row["points"] > 0]
+    """Marked with `mine`, not read from the points: a weight must never hide a listing."""
+    good = [row["any"] for row in cfg["title_points"] if row.get("mine")]
     return field != "other" or any(has_word(title, words) for words in good)
 
 
+def _line_of(m: re.Match, text: str) -> str:
+    """The sentence or line around a match."""
+    before = re.split(r"[.\n]", text[: m.start()])[-1]
+    return before + m[0] + re.split(r"[.\n]", text[m.end() :], maxsplit=1)[0]
+
+
 LICENCE = re.compile(
-    r"[^.\n]*\b(?:b-?)?(?:körkort|driving\s+licen[cs]e|driver['’]?s\s+licen[cs]e)\b[^.\n]*", re.I
+    r"\b(?:b-?)?(?:körkort|driving\s+licen[cs]e|driver['’]?s\s+licen[cs]e)\b", re.I
 )
 UNPAID = re.compile(
     r"\b(?:internship|position|role|programme|program|placement|this)\b[^.\n]{0,40}\bunpaid\b|"
@@ -153,12 +207,20 @@ OR_AN_INTERNSHIP = re.compile(
 def _senior(title: str, kind: str, cfg: dict) -> str | None:
     """Only for jobs: "Senior Venture Analyst" is no student role, "Working Student, Lead
     Generation" is. Graduate roles go to the bottom anyway."""
-    if kind not in ("startup_role", "part_time") or has_word(title, ["student*", "werkstudent*"]):
+    if kind not in ("startup_role", "part_time", "job") or has_word(
+        title, ["student*", "werkstudent*"]
+    ):
         return None
     # "Founder Associate to the Head of Growth" is no head
     own = re.sub(
-        r"chief of staff|lead generation|\b(?:to|of|for)\s+(?:the|our)\b.*", "", title, flags=re.I
+        r"chief of staff|lead generation|\bc[a-z]o(?:['’]s)?\s+office|"
+        r"\b(?:to|of|for)\s+(?:the|our)\b.*",
+        "",
+        title,
+        flags=re.I,
     )
+    if re.match(r"partner\s*(?:,|$)", own, re.IGNORECASE):  # not "Partner Marketing"
+        return "partner"
     return has_word(own, cfg["senior"])
 
 
@@ -191,7 +253,10 @@ PART_TIME = re.compile(
     re.IGNORECASE,
 )
 WHERE_NOT_HOW_MUCH = re.compile(
-    r"office|on[\s-]?site|home|remote|hybrid|kontor|hemifrån|hemma|distans|plats", re.IGNORECASE
+    r"office|on[\s-]?site|home|remote|hybrid|kontor|hemifrån|hemma|distans|plats|on[\s-]?call|"
+    r"\bjour|beredskap|\b(?:for|till|för)\s+(?:\w+\s+)?(?:learning|training|study|studies|wellness|"
+    r"exercise|volunteering|kompetensutveckling|friskvård|träning)",
+    re.IGNORECASE,
 )
 
 
@@ -225,6 +290,8 @@ ALL_GENDERS = re.compile(
 
 def _for_women(o: Opening) -> str | None:
     """ "only" if the listing says so, "named" if just its title does."""
+    if (who := ELIGIBILITY.search(o.text)) and re.fullmatch(WOMEN, who[1], re.IGNORECASE):
+        return "only"
     title = re.sub(
         rf"\b{WOMEN}['’]?s?\s+(?:health|sports?|football|fashion)", "", o.title, flags=re.I
     )
@@ -261,6 +328,8 @@ def _corrected(o: Opening, h: dict, today: date) -> Opening:
             note += f"; one of {len(days)} deadlines, the last is {max(days)}"
         note += f"; {due['note']}" if "note" in due else ""
         new["deadline"] = Deadline("date", day, due.get("time"), quote, note)
+    if says := h.get("says"):  # the organiser's words, judged like the rest of an ad
+        new |= {"text": f"{o.text}\n{says}".strip(), "title_only": False}
     return replace(o, **new)
 
 
@@ -270,10 +339,9 @@ def demands(m: Match | Left | None) -> frozenset[str]:
     if not isinstance(m, Match):
         return frozenset([m.why] if m else [])
     where = {"stockholm", "sweden", "europe", "remote", "online", "outside", "unknown"}
-    whys = (why for _, why in m.points)
     return frozenset(
         w
-        for w in whys
+        for w in m.asks
         if w not in where and not re.match(r"posted|place not stated|part-time(?:,| in S)", w)
     )
 
@@ -281,6 +349,8 @@ def demands(m: Match | Left | None) -> frozenset[str]:
 def _add_by_hand(m: Match, h: dict, p: dict) -> None:
     if closed := h.get("closed"):
         _bottom(m, p, f"{closed} (read by hand on {h['read']})")
+    if "says" in h:
+        m.points.append((0, f'the page says "{h["says"]}" (read by hand on {h["read"]})'))
     if "points" in h:
         m.points.append((h["points"], f"{h['why']} (read by hand on {h['read']})"))
 
@@ -288,24 +358,48 @@ def _add_by_hand(m: Match, h: dict, p: dict) -> None:
 # -- what and where ----------------------------------------------------------------------------
 
 
-def find_kind(o: Opening, place: str, cfg: dict) -> str | None:
+# "AI Platform Engineer to Swedbank's Group AI Accelerator": the rest is the name of a team.
+JOB_AT = re.compile(
+    r"\b(?:engineer|developer|architect|manager|specialist|ingenjör|utvecklare|arkitekt)\b"
+    r".*?(?P<team>\s(?:(?:to|till)\s+[^\s:]+['’]s|at|hos)\s.*)",
+    re.IGNORECASE,
+)
+
+
+def find_kind(o: Opening, cfg: dict) -> str | None:
     if o.kind:
         return o.kind
+    job = JOB_AT.search(o.title)
+    title = o.title[: job.start("team")] if job else o.title
     for kind, words in cfg["kinds"].items():
         if kind == "part_time" and o.hours == "full_time" and not _part_time_in_text(o.text):
             # "Working student" is clear whatever the feed's field says; "student" alone isn't.
             words = [w for w in words if w != "student"]
-        if has_word(o.title, words):
+        if has_word(title if kind == "programme" else o.title, words):
             return kind
     # "Kundvärd, deltid" whose text looks for a student, in Stockholm or remote
-    at_home = place in ("stockholm", "remote")
     if (
         o.hours == "part_time"
-        and at_home
+        and reach(o, cfg) & {"stockholm", "remote"}
         and has_word(o.text, ["student*", "studerande", "studies"])
     ):
         return "part_time"
     return None
+
+
+def _ordinary_job(o: Opening, cfg: dict) -> str | None:
+    """A job that isn't written for students, in a field and a place worth it."""
+    if o.only_my_fields or _not_for_full_time(o, cfg):
+        return None
+    return "part_time" if o.hours == "part_time" else "job"
+
+
+def _not_for_full_time(o: Opening, cfg: dict) -> str | None:
+    """Why a full-time job isn't worth pausing a programme for (PRD-v2 §4)."""
+    wanted = cfg["full_time"]
+    if not reach(o, cfg) & {*wanted["places"]}:
+        return f"and not in {' or '.join(p.capitalize() for p in wanted['places'])}"
+    return None if find_field(o, cfg) in wanted["fields"] else "and outside your fields"
 
 
 def find_field(o: Opening, cfg: dict) -> str:
@@ -324,19 +418,35 @@ STATE = re.compile(
 
 
 def place_tier(o: Opening, cfg: dict) -> str:
-    """The best tier among the places named."""
-    tiers = [_tier(place, cfg) for place in o.places]
-    if (o.remote or has_word(o.title, ["remote"])) and (o.board or not tiers):
-        tiers.append("remote")
-    if not tiers:
-        return "unknown"
-    points = cfg["points"]["place"]
-    return max(tiers, key=lambda t: (points[t], t != "outside"))
+    """The best tier among the places named. Which one that is doesn't depend on the points."""
+    tiers = {_tier(place, cfg) for place in o.places}
+    if _says_remote(o, tiers):
+        tiers.add("remote")
+    return _best(tiers, cfg) if tiers else "unknown"
+
+
+def reach(o: Opening, cfg: dict) -> set[str]:
+    """Every tier where the work can be done. On a board, "remote" beside "Remote (USA)" and San
+    Francisco means remote within the US."""
+    tiers = {_tier(place, cfg) for place in o.places}
+    return tiers | ({"remote"} if _says_remote(o, tiers) and tiers != {"outside"} else set())
+
+
+def _says_remote(o: Opening, tiers: set[str]) -> bool:
+    if o.remote and o.kind in ("event", "hackathon"):  # "Washington & online" can be joined online
+        return True
+    return bool(o.remote or has_word(o.title, ["remote"])) and (o.board or not tiers)
+
+
+def _best(tiers: Iterable[str], cfg: dict) -> str:
+    """The first in config.yaml's list, which goes from near to far."""
+    order = [*cfg["points"]["place"]]
+    return min(tiers, key=lambda t: (t == "outside", order.index(t)))
 
 
 def _tier(place: str, cfg: dict) -> str:
     """The tier of one place string, which may name several: 'Stockholm or New York'."""
-    names, points = cfg["places"], cfg["points"]["place"]
+    names = cfg["places"]
     parts = re.split(r"\s+(?:or|and|eller|och|/)\s+", place)
     if len(parts) == 1 and not has_word(place, names["outside"]) and not STATE.search(place):
         parts = place.split(",") if has_word(place, names["outside_cities"]) else [place]
@@ -344,11 +454,11 @@ def _tier(place: str, cfg: dict) -> str:
     if "outside" in tiers:  # "Seattle, San Francisco, Remote" is remote within the US
         tiers = [t for t in tiers if t != "remote"]
     known = [t for t in tiers if t != "unknown"] or tiers
-    return max(known, key=lambda t: (points[t], t != "outside"))
+    return _best(known, cfg)
 
 
 WIDE = ["europe", "european union", "eu", "emea", "nordics", "sweden", "sverige"]
-REMOTE = ["remote", "distans", "online", "global"]
+REMOTE = ["remote", "distans", "online", "global", "virtual", "virtuell*", "digital", "digitalt"]
 
 
 def _one_tier(place: str, names: dict) -> str:
@@ -454,12 +564,15 @@ def _languages(m: Match, cfg: dict) -> None:
 
 def _demanded(text: str) -> list[list[str]]:
     """Each demand as its choices: "German or Dutch" is one demand, "German and Dutch" two."""
+    named = {x: p for x, p in DEMANDS.items() if re.search(_NAMED[x], text, re.IGNORECASE)}
     found = []
+    if not named:
+        return found
     for clause in re.split(r"[;.()\n]|,(?!\s*(?:and|und)\b)", re.sub(r"\((C[12])", r"\1", text)):
         if OPTIONAL.search(clause) or NOT_NEEDED.search(clause):
             continue
         names = []
-        for name, pattern in DEMANDS.items():
+        for name, pattern in named.items():
             if hit := pattern.search(clause):
                 near = clause[hit.start() : hit.end() + 15]
                 if not re.search(r"\bor\s+(?:in\s+)?(?:English|Swedish)|English\s+or\b", near):
@@ -636,8 +749,29 @@ def dates_in_text(text: str) -> tuple[date, date] | None:
             date_of({k[2:]: v for k, v in m.groupdict().items() if k[:2] == x})
             for x in ("a_", "b_")
         )
+        if b and not a and (words := m["a_noyear"]):  # "from June 7 to August 27, 2027"
+            year = next((y for y in (b.year, b.year - 1) if _dated(words, y) < b), b.year)
+            a = _dated(words, year)
         if a and b and 7 <= (b - a).days <= 366 and not _about_applying(text, m):
             found.add((a, b))
+    return found.pop() if len(found) == 1 else None
+
+
+def _dated(words: str, year: int) -> date:
+    return date_of(re.fullmatch(DATE, f"{words.rstrip('.')} {year}", re.IGNORECASE)) or date.max
+
+
+START_DAY = re.compile(
+    r"\b(?:start(?:s|ing|ar)?|begin(?:s|ning)?|börjar)\b(?:\s*date\b)?(?:\s+(?:on|from|is|den))?\s*:?\s*"
+    + DATE,
+    re.IGNORECASE,
+)
+
+
+def start_in_text(text: str) -> date | None:
+    """ "A 12-week internship starting on 7 June 2027", if the text names one such day."""
+    hits = [m for m in START_DAY.finditer(text) if not _about_applying(text, m)]
+    found = {day for m in hits if (day := date_of(m.groupdict()))}
     return found.pop() if len(found) == 1 else None
 
 
@@ -650,8 +784,10 @@ def _when(m: Match, term: Term | None, cfg: dict, today: date) -> None:
     o, p, cal = m.opening, cfg["points"], cfg["calendar"]
     if not o.starts and m.kind in WORK and (dates := dates_in_text(o.text)):
         o = replace(o, starts=dates[0], ends=dates[1])  # for the points only
-    start, end = o.starts, o.ends or o.starts
     weeks, words = find_weeks(o)
+    if not o.starts and weeks and m.kind in WORK and (day := start_in_text(o.text)):
+        o = replace(o, starts=day)
+    start, end = o.starts, o.ends or o.starts
     summer = cal["summer"]
     # An internship is full-time unless it says otherwise; a programme only if it says so.
     full_time = o.hours == "full_time" or (o.hours is None and m.kind in WORK - {"programme"})
@@ -662,23 +798,24 @@ def _when(m: Match, term: Term | None, cfg: dict, today: date) -> None:
     in_summer = (term is not None and term.name == f"summer {summer['year']}") or bool(
         start and date(summer["year"], 5, 25) <= start <= date(summer["year"], 8, 31)
     )
-    if in_summer and m.kind in WORK and o.hours != "part_time":
+    summer_work = in_summer and m.kind in WORK and o.hours != "part_time"
+    if summer_work:
+        if start and weeks and not o.ends:
+            end = start + timedelta(days=round(weeks * 7) - 1)
         if weeks is None:
             m.points.append((p["summer_length_unknown"], "summer 2027, length not stated"))
-        elif weeks > summer["max_weeks"]:
-            _bottom(
-                m,
-                p,
-                f"{words} in summer {summer['year']}, you want {summer['max_weeks']} weeks at most",
-            )
-        else:
+        elif int(weeks) <= summer["max_weeks"]:  # two months are 8.7 weeks: June and July
             m.points.append((p["summer_short"], f"{words} in summer {summer['year']}"))
+        elif start:  # fixed dates: the busy periods below decide
+            m.points.append((0, f"{words} in summer {summer['year']}"))
+        else:
+            _ask(m, f"{words} in summer {summer['year']}", summer)
 
     for busy in cal["busy"]:
         if not start:
             continue
         if start <= busy["to"] and end >= busy["from"]:
-            if o.hours == "part_time" or m.place == "remote":
+            if o.hours == "part_time" or (m.place == "remote" and not summer_work):
                 m.points.append((p["maybe_clash"], f"partly overlaps {busy['name']}"))
             else:
                 _bottom(m, p, f"clashes with {busy['name']}")
@@ -707,7 +844,10 @@ def _when(m: Match, term: Term | None, cfg: dict, today: date) -> None:
         bad = {*cal["no_full_time"], f"summer {summer['year']}"}
         if full_time and len(choices) > 1 and {*choices} <= bad:
             why = f"{words}, only in {' or '.join(choices)}"
-            m.points.append((p["full_time_in_term"], why))
+            if f"summer {summer['year']}" in choices and not start:
+                _ask(m, why, summer)
+            else:
+                m.points.append((p["full_time_in_term"], why))
         else:
             seasons = {
                 SEASONS[_word(s)]
@@ -718,16 +858,26 @@ def _when(m: Match, term: Term | None, cfg: dict, today: date) -> None:
             m.points.append((0, f"{words}, {named}" if named else words))
 
 
+def _ask(m: Match, why: str, summer: dict) -> None:
+    m.ask = True
+    m.points.append(
+        (0, f"{why}, over {summer['max_weeks']} weeks: ask for an early start or another period")
+    )
+
+
 NUMBERS = "one two three four five six seven eight nine ten eleven twelve".split()
-_N = rf"(?:\d{{1,2}}|{'|'.join(NUMBERS)})"
-_SPAN = rf"(?P<n>{_N})(?:\s*(?:-|–|to|or)\s*(?P<n2>{_N}))?[\s-]*(?P<unit>week|month)s?"
-_THING = r"(?:internship|placement|programme|program|fellowship|praktik)"
+_N = rf"(?<![\d.,])(?:\d{{1,2}}(?:[.,]\d)?|{'|'.join(NUMBERS)})"
+_SPAN = (
+    rf"(?P<n>{_N})(?:\s*(?:-|–|to|or)\s*(?P<n2>{_N}))?[\s-]*"
+    r"(?P<unit>week|month|veck|månad)(?:s|or|a|er)?"
+)
+_THING = r"(?:internship|placement|programme|program|fellowship|praktik\w*|sommarjobb\w*)"
 LENGTHS = [
     re.compile(rf"\b{_SPAN}[\s-]*(?:(?:long|paid|summer|full-time|off-cycle)\s+)*{_THING}\b", re.I),
     re.compile(rf"\b{_SPAN}\s+(?:duration|period)\b", re.I),
     re.compile(rf"\b(?:duration|length)\s*:?\s*{_SPAN}\b", re.I),
     re.compile(
-        rf"\b{_THING}\b[^.\n]{{0,40}}?\b(?:lasts?|runs?|is|for|of|during|over)\b[^.\n]{{0,15}}?"
+        rf"\b{_THING}\b[^.\n]{{0,40}}?\b(?:lasts?|runs?|is|for|of|during|over|är|varar|pågår|i|på)\b[^.\n]{{0,15}}?"
         rf"\b{_SPAN}\b",
         re.I,
     ),
@@ -748,39 +898,62 @@ LENGTHS = [
 ]
 
 
-def _number(word: str | None) -> int | None:
+def _number(word: str | None) -> float | None:
     if not word:
         return None
-    return int(word) if word.isdigit() else NUMBERS.index(word.lower()) + 1
+    if word[0].isdigit():
+        n = float(word.replace(",", "."))
+        return int(n) if n.is_integer() else n
+    return NUMBERS.index(word.lower()) + 1
+
+
+def _unit(m: re.Match) -> str:
+    return "week" if m["unit"].lower() in ("week", "veck") else "month"
 
 
 def _with_range(words: str, text: str) -> str:
     """ "3 months" is "3 to 6 months" if another line about the length says so."""
     for pattern in LENGTHS:
         for m in pattern.finditer(text):
-            unit = f"{m['unit'].lower()}s"
+            unit = f"{_unit(m)}s"
             if m["n2"] and f"{_number(m['n'])} {unit}" == words:
                 return f"{_number(m['n'])} to {_number(m['n2'])} {unit}"
     return words
 
 
+# "Video & AI - 6 months, Stockholm" and "(10 weeks)": the length alone between two marks.
+TITLE_LENGTH = re.compile(rf"(?:^|[-–—|,(/])\s*{_SPAN}\s*(?:$|[-–—|,)/])", re.IGNORECASE)
+
+
 def find_weeks(o: Opening) -> tuple[float | None, str]:
-    """The shortest length stated, in weeks, with the words for it."""
+    """How long it is, in weeks, with the words for it. The words count when they say less than
+    the dates: six weeks from June to August have a break in them."""
+    said, words = _stated_weeks(o)
     if o.starts and o.ends:
         days = (o.ends - o.starts).days + 1
-        return days / 7, f"{days} days" if days < 14 else f"{round(days / 7)} weeks"
+        if said is None or said > days / 7 - 1:
+            return days / 7, f"{days} days" if days < 14 else f"{round(days / 7)} weeks"
+    return said, words
+
+
+def _stated_weeks(o: Opening) -> tuple[float | None, str]:
+    """The shortest length stated."""
     for pattern in LENGTHS:
         found = {}
         for m in pattern.finditer(f"{o.title}\n{o.text}"):
             n, n2 = (_number(m[g]) for g in ("n", "n2"))
             words = f"{n} to {n2}" if n2 and n2 > n else str(n)
-            unit = m["unit"].lower()
+            unit = _unit(m)
             found[n * (1 if unit == "week" else 4.35)] = f"{words} {unit}s"
         if len(found) == 1:
             weeks, words = found.popitem()
             return weeks, _with_range(words, f"{o.title}\n{o.text}")
         if found:
             return None, ""  # it states several lengths
+    if m := TITLE_LENGTH.search(o.title):
+        n, unit = _number(m["n"]), _unit(m)
+        words = f"{n} to {_number(m['n2'])}" if m["n2"] else str(n)
+        return n * (1 if unit == "week" else 4.35), f"{words} {unit}s"
     return None, ""
 
 
@@ -796,6 +969,130 @@ def _hours(m: Match, p: dict) -> None:
             m.points.append((p["part_time_other_field"], "part-time, but outside your fields"))
     if m.kind == "startup_role" and m.opening.hours != "part_time":
         m.points.append((p["full_time_job"], "full-time job"))
+
+
+_YEARS = r"(?:years?|yrs?|års?)\b['’]?"
+_MANY = r"(?:several|many|flera|mångårig)"
+_AMOUNT = rf"(?:\d{{1,2}}|{'|'.join(NUMBERS)}|två|tre|fyra|fem)"
+_MORE = r"(?:\s*\+|\s+plus\b|\s+or\s+more\b|\s+eller\s+(?:mer|fler)\b)"
+_KNOWN = r"(?:experience|\w*erfarenhet(?:er)?)"
+# "5+ years of experience", "1–3 years' experience", "minst tre års yrkeserfarenhet"
+EXPERIENCE = re.compile(
+    rf"(?:\b(?P<n>{_AMOUNT})\b{_MORE}?|\b(?P<many>{_MANY})\b)"
+    rf"(?:\s*(?:-|–|to|till)\s*\d{{1,2}}\s*\+?)?\s*{_YEARS}[^.;\n]{{0,80}}?\b{_KNOWN}\b|"
+    rf"\b{_KNOWN}\b[^.;\n]{{0,30}}?\b(?P<n2>\d{{1,2}})\s*\+?"
+    rf"(?:\s*(?:-|–|to|till)\s*\d{{1,2}})?\s*{_YEARS}",
+    re.IGNORECASE,
+)
+# The same without the word: "8+ years building IT systems", "at least 5 years in security". Not
+# "10+ years in business" or "3+ years of studies".
+YEARS_OF_WORK = re.compile(
+    rf"(?:\b(?:at\s+least|minimum(?:\s+of)?|minst)\s+(?P<n>{_AMOUNT})\b{_MORE}?|"
+    rf"\b(?P<n2>\d{{1,2}}){_MORE})\s*{_YEARS}\s+(?:"
+    r"as|som|inom|i|in(?!\s+(?:business|operation|existence|a\s+row|the\s+(?:market|making)))|"
+    r"of(?!\s+(?:\w+\s+){0,2}?(?:stud\w+|universit\w+|education|college|school|growth|age|history|"
+    r"data|funding|runway))|(?!growing|running|going|remaining|during)\w+ing)\b",
+    re.IGNORECASE,
+)
+EXTENSIVE = re.compile(
+    rf"\b(?P<many>extensive|gedigen|omfattande)\s+(?:[\w-]+\s+){{0,3}}?{_KNOWN}\b", re.IGNORECASE
+)
+SWEDISH_NUMBERS = {"två": 2, "tre": 3, "fyra": 4, "fem": 5}
+# Whose years they are: the last one named before the experience counts. "Our founders have 20
+# years of experience", "We are looking for someone with 5 years of experience".
+THEIRS = re.compile(
+    r"\b(?:(?:we|vi)(?:['’]ve|\s+(?:have|har|bring|combine|offer))|founders?|grundar\w*|"
+    r"(?:our|the)\s+(?:(?!and\b)\w+\s+){0,3}?(?:has|have|brings?|combines?)|"
+    r"vår(?:t|a)?\s+(?:(?!och\b)\w+\s+){0,3}?har|"
+    r"over\s+the\s+(?:past|last))\b",
+    re.IGNORECASE,
+)
+YOURS = re.compile(
+    r"\b(?:you|your|du|dig|din|ditt|dina|someone|somebody|candidates?|applicants?|person|någon|"
+    r"kollega|looking\s+for|söker|seeking|hiring|requires?|must)\b",
+    re.IGNORECASE,
+)
+NOT_ASKED = re.compile(r"n['’]t\s+need|\bno\s+need\b|\bnot\s+(?:required|needed)", re.IGNORECASE)
+# "… is a plus", "… preferred". But "…, preferably in tech" is a wish about something else.
+_WISHED = (
+    r"(?:preferred|desir(?:able|ed)|plus|bonus|advantage\w*|benefi\w+|merit\w*|nice|optional|"
+    r"helpful|welcome|appreciated|asset)"
+)
+WISHED_AFTER = re.compile(
+    rf"^[\s(–-]*(?:(?:is|are|a|an|strongly|highly)\s+)*{_WISHED}\b|"
+    rf"\b(?:is|are|be|är|vore)\s+(?:\w+\s+){{0,3}}?{_WISHED}\b|\b{_WISHED}\W*$",
+    re.IGNORECASE,
+)
+WISHED_FIRST = re.compile(r"^\W*(?:prefer\w*|ideally|nice|bonus|plus|merit\w*|gärna)\b", re.I)
+
+
+def _experience(text: str) -> int | None:
+    """The most years of experience the listing demands, at the low end of each span."""
+    asked = []
+    for pattern in (EXPERIENCE, YEARS_OF_WORK, EXTENSIVE):
+        for m in pattern.finditer(text):
+            if _not_demanded(text, m):
+                continue
+            found = m.groupdict()
+            word = (found.get("n") or found.get("n2") or "").lower()
+            asked.append(3 if found.get("many") else SWEDISH_NUMBERS.get(word) or _number(word))
+    return max(asked, default=None)
+
+
+def _not_demanded(text: str, m: re.Match) -> bool:
+    """The years are the company's own, or a wish, or said not to be needed."""
+    before = re.split(r"[.;\n]", text[: m.start()])[-1]
+    after = re.split(r"[.;,\n]", text[m.end() :])[0]
+    near = before.split(",")[-1]
+    theirs, yours = (
+        max((x.start() for x in who.finditer(before + m[0])), default=-1) for who in (THEIRS, YOURS)
+    )
+    return bool(
+        theirs > yours
+        or NOT_ASKED.search(near + m[0] + after)
+        or OPTIONAL.search(near)
+        or WISHED_FIRST.search(before)
+        or WISHED_AFTER.search(after)
+        or _under_wishes(text, m.start())
+    )
+
+
+JUNIOR = re.compile(
+    r"\b(?:junior|entry[\s-]level|new\s+grads?|recent\s+graduates?|nyexaminerad\w*|"
+    r"no\s+(?:prior\s+|previous\s+)?experience\s+(?:is\s+)?(?:needed|required|necessary))\b",
+    re.IGNORECASE,
+)
+
+
+# "Mentor and support junior engineers"
+OVER_JUNIORS = re.compile(
+    r"\b(?:mentor|support|coach|guid|lead|manag|supervis|train|team\s+of)\w*\b[^.;\n]*$",
+    re.IGNORECASE,
+)
+
+
+NOT_JUNIOR = re.compile(r"(?:\bnot|n['’]t|\binte|\bingen)\s+(?:\w+\s+){0,2}$", re.IGNORECASE)
+
+
+def _says_junior(o: Opening) -> bool:
+    if has_word(o.title, ["associate"]) or JUNIOR.search(o.title):
+        return True
+    sentences = [re.split(r"[.;\n]", o.text[: m.start()])[-1] for m in JUNIOR.finditer(o.text)]
+    return any(not (OVER_JUNIORS.search(s) or NOT_JUNIOR.search(s)) for s in sentences)
+
+
+def _junior(m: Match, cfg: dict) -> None:
+    """How far a full-time job is within reach."""
+    if m.kind != "job":
+        return
+    p, o = cfg["points"], m.opening
+    years = _experience(o.text)
+    if _says_junior(o):
+        m.points.append((p["junior_job"], "junior"))
+    elif years is None:
+        m.points.append((p["experience_unknown"], "experience not stated"))
+    if years:
+        m.points.append((0, f"asks for {years} year{'s' if years > 1 else ''} of experience"))
 
 
 GRADUATION = re.compile(
@@ -914,11 +1211,13 @@ DEMANDS_HEADING = re.compile(
 
 
 def _only_wished(text: str, at: int) -> bool:
-    """Under a heading like "Preferred qualifications", or in a sentence that says so."""
-    *above, line = text[:at].split("\n")
-    if OPTIONAL.search(line + text[at:].split("\n")[0]):
-        return True
-    for heading in reversed(above):
+    """Under a heading like "Preferred qualifications", or on a line that says so."""
+    line = text[:at].split("\n")[-1] + text[at:].split("\n")[0]
+    return bool(OPTIONAL.search(line)) or _under_wishes(text, at)
+
+
+def _under_wishes(text: str, at: int) -> bool:
+    for heading in reversed(text[:at].split("\n")[:-1]):
         if DEMANDS_HEADING.match(heading):
             return False
         if WISHES.match(heading):
@@ -1054,7 +1353,8 @@ def _masters_only(text: str) -> bool:
     """It asks for students on a master's or PhD programme, and names no bachelor's degree."""
     asked = re.search(
         r"\b(?:enrolled|pursuing|studying|students?|working\s+towards?|final\s+year\s+of)\b"
-        r"[^.\n]{0,60}\b(?:master['’]?s?|msc|ph\.?d)\b",
+        r"[^.\n]{0,60}\b(?:master['’]?s?|msc|ph\.?d)\b|"
+        r"\bmaster['’]?s?\s+or\s+ph\.?d\s+degree\b",
         text,
         re.I,
     )

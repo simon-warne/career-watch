@@ -5,6 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="{{CSP}}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+{{TOKEN}}
 <title>Openings</title>
 <style>
 /* Tokens: the only place colours, sizes and corners are set. Same as housing-watch's dashboard. */
@@ -30,6 +31,7 @@ body {
 main { max-width: 1080px; margin: 0 auto; padding: 20px 16px 48px; }
 h1 { font-size: 1.5rem; margin: 0 0 4px; }
 h2 { font-size: 1.15rem; margin: 0; display: inline; }
+h3 { font-size: 1rem; margin: 0; display: inline; }
 p { margin: 4px 0 8px; }
 a { color: var(--accent); }
 .muted { color: var(--ink-2); }
@@ -51,7 +53,23 @@ article {
   display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) 11rem; gap: 2px 12px;
   padding: 10px 0; border-top: 1px solid var(--grid);
 }
-section > article:first-of-type { margin-top: 10px; }
+[data-group] > article:first-of-type { margin-top: 10px; }
+article:target { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+section, article { scroll-margin-top: 12px; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+nav a {
+  text-decoration: none; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 99px; padding: 6px 12px;
+}
+ul.closing { list-style: none; margin: 10px 0 0; padding: 0; }
+ul.closing li {
+  display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 2px 12px;
+  padding: 7px 0; border-top: 1px solid var(--grid); overflow-wrap: anywhere;
+}
+ul.closing a { text-decoration: none; }
+ul.closing a:hover { text-decoration: underline; }
+ul.closing small { display: block; color: var(--ink-2); }
+ul.closing .day { color: var(--soon); font-variant-numeric: tabular-nums; }
 .score { grid-row: span 2; font-variant-numeric: tabular-nums; color: var(--ink-2); padding-top: 1px; }
 .title { font-weight: 600; overflow-wrap: anywhere; }
 .title a { text-decoration: none; }
@@ -67,6 +85,24 @@ section > article:first-of-type { margin-top: 10px; }
 details.why > summary { cursor: pointer; }
 details.why ul { margin: 4px 0; padding-left: 18px; }
 details.fold > summary { cursor: pointer; }
+div ~ details.fold { border-top: 1px solid var(--grid); padding-top: 10px; margin-top: 10px; }
+button {
+  font: inherit; font-size: 0.82rem; color: var(--ink-2); background: var(--surface);
+  border: 1px solid var(--axis); border-radius: 99px; padding: 4px 12px; min-height: 32px; cursor: pointer;
+  white-space: nowrap; flex-shrink: 0;
+}
+button:hover { color: var(--ink); border-color: var(--ink-2); }
+button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.vote { grid-column: 2; display: flex; gap: 8px; margin-top: 4px; }
+ul.closing button { margin-top: 4px; }
+ul.hidden-rows { list-style: none; margin: 10px 0 0; padding: 0; }
+ul.hidden-rows li { padding: 6px 0; border-top: 1px solid var(--grid); overflow-wrap: anywhere; }
+.tip { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; }
+#said {
+  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); width: max-content;
+  max-width: calc(100% - 32px); display: flex; gap: 12px; align-items: center; padding: 10px 16px;
+  background: var(--ink); color: var(--page); border-radius: var(--radius); overflow-wrap: anywhere;
+}
 table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
 th, td { text-align: left; padding: 5px 8px 5px 0; border-top: 1px solid var(--grid); vertical-align: top; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
@@ -86,6 +122,9 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 <h1>Openings</h1>
 <p class="muted">{{SUMMARY}}</p>
 {{WARNING}}
+<nav aria-label="Sections">{{NAV}}</nav>
+{{SHORTLIST}}
+{{CLOSING}}
 <div class="card">
   <div class="filters" id="filters">
     <label>Search<input type="search" id="q" autocomplete="off"></label>
@@ -97,6 +136,8 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   </div>
 </div>
 {{SECTIONS}}
+{{HIDDEN}}
+{{TIPS}}
 <section>
   <details class="fold"><summary><h2>Sources</h2> <span class="count">{{SOURCES_COUNT}}</span></summary>
   <table><thead><tr><th>Source</th><th class="n">Read</th><th class="n">Shown</th><th>Status</th></tr></thead>
@@ -106,6 +147,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   </details>
 </section>
 </main>
+<div id="said" role="status" hidden></div>
 <script>{{SCRIPT}}</script>
 </body>
 </html>
