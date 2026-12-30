@@ -27,7 +27,8 @@ old_after_days: 45   # no deadline and posted longer ago than this: a small pena
 
 # Points. Every opening shows which ones it got.
 points:
-  field: {vc_startup: 25, tech_ai: 25, quant: 25, consulting: 10, finance: 8, other: -10}
+  # The same for every field here. Your own weights go under `field_points` in my.yaml.
+  field: {vc_startup: 20, tech_ai: 20, quant: 20, consulting: 20, finance: 20, other: -10}
   # An opening in several places counts as the first of these it names, whatever the points say.
   place: {stockholm: 25, remote: 20, sweden: 10, europe: 5, unknown: 0, outside: 0}
   online_event: -5         # instead of "remote", for competitions, hackathons and events

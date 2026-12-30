@@ -115,7 +115,12 @@ def test_what_a_late_run_finds_is_new_next_sunday(world):
 
 @pytest.mark.parametrize(
     "when,late",
-    [("2026-12-27 17:27", False), ("2026-12-27 17:41", True), ("2026-12-28 09:00", False)],
+    [
+        ("2026-12-26 17:27", False),
+        ("2026-12-27 06:24", False),  # Sunday's own run
+        ("2026-12-27 07:15", True),
+        ("2026-12-28 09:00", False),
+    ],
 )
 def test_late_is_a_sunday_after_the_sweep(when, late):
     assert hub.too_late(datetime.fromisoformat(when)) is late
@@ -127,6 +132,14 @@ def test_the_file_holds_what_closes_after_a_missed_run(world):
     weekly = world.part("Weekly brief")
     assert "AI Intern" in weekly.split("**Closing**")[1]
     assert "next 14 days, counted from today" in weekly and "isn't today" in weekly
+
+
+def test_a_list_from_today_is_fresh_and_an_older_one_says_its_day(world):
+    world.go(*TWO)
+    text = " ".join(world.text.split())
+    assert "A list read today is fresh." in text
+    assert 'older than that: write "openings list from <that day>"' in text
+    assert "8 days" not in text and not re.search(r"\d\d:\d\d|Saturday|Sunday", text)
 
 
 # 6. A changed mind, and a tick on something that is gone

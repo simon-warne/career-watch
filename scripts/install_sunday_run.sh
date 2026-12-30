@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Let this Mac make a new list every Sunday at 17:25. A run missed while the Mac slept happens once
-# when it wakes. The log is ~/Library/Logs/career-watch.log.
+# Let this Mac make a new list every Sunday at 06:23. A run missed while the Mac slept happens once
+# when it wakes. caffeinate keeps it awake meanwhile: on battery it sleeps after a minute. The log is ~/Library/Logs/career-watch.log.
 #   --print      show what would be installed, change nothing
 #   --uninstall  stop and remove it
 set -euo pipefail
@@ -37,6 +37,8 @@ plist=$(cat <<PLIST
 	<string>$label</string>
 	<key>ProgramArguments</key>
 	<array>
+		<string>/usr/bin/caffeinate</string>
+		<string>-i</string>
 		<string>$(xml "$uv")</string>
 		<string>run</string>
 		<string>--no-dev</string>
@@ -50,9 +52,9 @@ plist=$(cat <<PLIST
 		<key>Weekday</key>
 		<integer>0</integer>
 		<key>Hour</key>
-		<integer>17</integer>
+		<integer>6</integer>
 		<key>Minute</key>
-		<integer>25</integer>
+		<integer>23</integer>
 	</dict>
 	<key>StandardOutPath</key>
 	<string>$log</string>
@@ -70,4 +72,4 @@ stop
 mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
 printf '%s\n' "$plist" > "$dest"
 launchctl bootstrap "$domain" "$dest"
-echo "installed $dest (Sundays 17:25). Run it now: launchctl kickstart $domain/$label"
+echo "installed $dest (Sundays 06:23). Run it now: launchctl kickstart $domain/$label"

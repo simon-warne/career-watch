@@ -143,11 +143,20 @@ def test_the_page_shows_every_row_once_with_its_section(cfg):
 # -- the weights -------------------------------------------------------------------------------
 
 
-def test_quant_is_level_with_tech_and_vc(cfg):
-    field = cfg["points"]["field"]
-    assert field["quant"] == field["tech_ai"] == field["vc_startup"] == 25
-    assert field["other"] == -10
-    assert (field["consulting"], field["finance"]) == (10, 8)
+def test_your_own_field_points_go_over_the_public_ones(tmp_path):
+    mine = tmp_path / "my.yaml"
+    example = open("my.example.yaml").read()
+    mine.write_text(example.replace("field_points: {}", "field_points: {finance: 3}"))
+    public = load_config("config.yaml", "my.example.yaml")["points"]["field"]
+    assert load_config("config.yaml", mine)["points"]["field"] == public | {"finance": 3}
+
+
+def test_a_field_that_does_not_exist_is_an_error(tmp_path):
+    mine = tmp_path / "my.yaml"
+    example = open("my.example.yaml").read()
+    mine.write_text(example.replace("field_points: {}", "field_points: {banking: 3}"))
+    with pytest.raises(ConfigError, match="banking"):
+        load_config("config.yaml", mine)
 
 
 def test_research_assistant_roles_rank_lower_but_stay(cfg):

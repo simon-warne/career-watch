@@ -73,8 +73,8 @@ def boxes(world, word=""):
 
 def test_the_sweep_gets_the_five_best_new_ones_each_with_two_boxes(world):
     world.go(*[opening(f"AI Intern {w}", n, org=f"Org {n}") for n, w in enumerate("ABCDEFG")])
-    likes, dislikes = boxes(world, "like"), boxes(world, "dislike")
-    assert len(likes) == len(dislikes) == 5
+    likes, dislikes = boxes(world, "like")[:5], boxes(world, "dislike")
+    assert len(dislikes) == 5
     for like, dislike in zip(likes, dislikes, strict=True):
         id_ = re.search(r"`([0-9a-f]{8})`$", like)[1]
         assert dislike.endswith(f"`{id_}`")
@@ -178,7 +178,7 @@ def test_the_file_says_when_the_list_was_read(world):
     world.go(opening())
     text = world.file.read_text()
     assert text.startswith("---\nauthor: claude\ntype: openings\nread: 2026-12-27\n---\n")
-    assert "more than 8 days" in text
+    assert "openings list from <that day>" in text
 
 
 def test_a_listing_cannot_write_its_own_headings_or_boxes(world):
@@ -231,3 +231,67 @@ def test_hub_lines_are_read_back(world):
     world.go(opening())
     line = boxes(world, "like")[0].replace("- [ ]", "- [X]")
     assert hub.ticks(f"## Ticked\n{line}\n") == ([(line, "like", line[-9:-1])], [])
+
+
+def all_new(world):
+    """The part under the five best, as (heading, lines)."""
+    text = world.part("For the sweep").partition("**All new**")[2]
+    found = re.split(r"^\*\*(.+)\*\*$", text, flags=re.M)
+    return {
+        name: [x for x in lines.split("\n") if x.startswith("- ")]
+        for name, lines in zip(found[1::2], found[2::2], strict=True)
+    }
+
+
+def test_all_other_new_ones_follow_by_type_with_one_box_each(world):
+    jobs = [opening(f"AI Intern {w}", n, org=f"Org {n}") for n, w in enumerate("ABCDEFG")]
+    hack = opening("AI hackathon", 20, kind="hackathon", due=date(2027, 1, 10), time="23:59")
+    world.go(*jobs, hack)
+    more = all_new(world)
+    lines = [x for part in more.values() for x in part]
+    assert len(lines) == 3 and all(x.startswith("- [ ] like · ") for x in lines)
+    assert list(more) == [x for x in world.cfg["sections"] if x in more]  # the page's order
+    ids = [re.search(r"`([0-9a-f]{8})`$", x)[1] for x in boxes(world)]
+    assert len(set(ids)) == 8 and len(ids) == 5 * 2 + 3  # nothing twice, nothing left out
+
+
+def test_the_short_line_has_what_is_needed_to_choose(world):
+    best = [opening(f"AI Intern {w}", n, org=f"Org {n}") for n, w in enumerate("ABCDE")]
+    last = opening("Junior analyst", 9, org="Last", field="finance", due=date(2027, 1, 15))
+    world.go(*best, last)
+    (line,) = [x for part in all_new(world).values() for x in part]
+    assert re.fullmatch(
+        r"- \[ \] like · \[Junior analyst\]\(https://acme\.se/9\), Last"
+        r" · closes Fri 15 Jan 2027 · `[0-9a-f]{8}`",
+        line,
+    )
+
+
+def test_a_seat_someone_else_would_lose_is_marked(world):
+    here = opening("AI hackathon", 1, kind="hackathon")
+    online = opening("AI hackathon online", 2, kind="hackathon", places=[], remote=True)
+    nowhere = opening("AI hackathon somewhere", 3, kind="hackathon", places=[])
+    rows, _ = world.go(here, online, nowhere, opening("AI Intern", 4))
+    marked = {r.match.opening.title for r in rows if " · seat · " in hub._short(r)}
+    assert marked == {r.match.opening.title for r in rows if " · seat · " in hub._boxes(r)[0]}
+    assert marked == {"AI hackathon"}
+
+
+def test_the_list_stops_at_a_hundred_and_says_how_many_are_left(world):
+    world.go(*[opening(f"AI Intern {n}", n, org=f"Org {n}") for n in range(112)])
+    assert len(boxes(world, "like")) == 100
+    assert "12 more" in world.part("For the sweep")
+
+
+def test_no_more_than_five_new_ones_means_no_second_list(world):
+    world.go(opening())
+    assert "All new" not in world.part("For the sweep")
+
+
+def test_a_tick_in_the_long_list_becomes_a_vote_too(world):
+    many = [opening(f"AI Intern {w}", n, org=f"Org {n}") for n, w in enumerate("ABCDEFG")]
+    world.go(*many)
+    line = [x for part in all_new(world).values() for x in part][0]
+    world.tick(line)
+    rows, _ = world.go(*many)
+    assert [r.id for r in rows if r.vote == "like"] == [line[-9:-1]]

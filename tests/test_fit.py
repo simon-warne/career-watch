@@ -35,11 +35,10 @@ def reasons(o, cfg):
     return " · ".join(why for _, why in score(o, cfg).points)
 
 
-def test_fields_vc_and_tech_rank_above_the_rest(cfg):
+def test_every_field_you_follow_ranks_above_other(cfg):
     by_field = {f: score(opening("Intern", field=f), cfg).score for f in cfg["points"]["field"]}
-    assert min(by_field[f] for f in ("vc_startup", "tech_ai", "quant")) > max(
-        by_field[f] for f in ("consulting", "finance", "other")
-    )
+    other = by_field.pop("other")
+    assert len({*by_field.values()}) == 1 and min(by_field.values()) > other
 
 
 @pytest.mark.parametrize(

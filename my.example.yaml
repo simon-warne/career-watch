@@ -16,6 +16,9 @@ me:
   # true: programmes only for women are left out. If only the name says so, they go to the bottom.
   hide_women_only: false
 
+# What each field is worth to you, over `points.field` in config.yaml, e.g. {finance: 25, quant: 5}
+field_points: {}
+
 # More sources, in the same form as `sources` in config.yaml. For those that say where you study.
 more_sources: []
 # A `type` that career-watch lacks can have its parser in my_parsers.py beside this file:

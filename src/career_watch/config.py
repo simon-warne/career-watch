@@ -31,6 +31,10 @@ def load_config(path: str | Path, my: str | Path | None = None) -> dict:
     beside = [Path(path).parent / name for name in ("my.yaml", "my.example.yaml")]
     my = my or next((p for p in beside if p.exists()), None)
     cfg = _read(path) | (_read(my) if my else {})
+    if own := cfg.get("field_points"):  # your own weights stay out of the public config.yaml
+        if not isinstance(own, dict) or (wrong := {*own} - {*cfg["points"]["field"]}):
+            raise ConfigError(f"{my}: field_points: {own if not isinstance(own, dict) else wrong}")
+        cfg["points"]["field"] |= own
     cfg["sources"] = (cfg.get("sources") or []) + (cfg.get("more_sources") or [])
     cfg["by_hand"] = (cfg.get("by_hand") or []) + (cfg.get("more_by_hand") or [])
     missing = [k for k in NEEDED if not cfg.get(k)]
