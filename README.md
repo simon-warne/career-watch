@@ -15,6 +15,7 @@ uv run career-watch open      # shows it in your browser, with buttons to like a
 
 - **Like** puts an opening on a shortlist at the top. **Dislike** hides it; undo is at the bottom of the page. After 20 votes the run may suggest a change of points, with the count behind it. It never changes them itself.
 - The page is served to your own computer only, until you press Ctrl+C. `output/index.html` is the same page as a plain file, without buttons.
+- Internships abroad have a section of their own. In `my.yaml` you say where you may work (`work_rights`) and which summer you aim for (`international`): ads that refuse what you would need are left out, and those for an earlier round are folded with a list of employers to watch.
 - `output/openings.md` says what is new and what closes soon, for your own notes or routines. `hub_file` in `my.yaml` puts it somewhere else. A box ticked there, moved under its last heading, becomes a vote at the next run.
 - On a Mac, `./scripts/install_sunday_run.sh` makes a new list every Sunday at 06:23 (`--uninstall` stops that).
 

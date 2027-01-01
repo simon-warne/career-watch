@@ -298,15 +298,19 @@ def _boards_date(value: str | None, spec: dict, more: str = "") -> Deadline:
 
 
 def internradar(text: str, spec: dict) -> list[Opening]:
-    """Titles without descriptions. `only`: its types. `countries`: where they may be, except for
-    the fields in `everywhere`."""
+    """Titles without descriptions. `only`: its types. Its own word on work rights and clearance is
+    put in the text, where the rules for ads abroad look."""
     out, rows = [], pick(load(text), "roles")
     if rows and not {x["type"] for x in rows} & {*spec["only"]}:
         raise ParseError(f"no {' or '.join(spec['only'])} among the types")
     for x in rows:
-        near = x["countryName"] in spec["countries"] or x["field"] in spec["everywhere"]
-        if x["type"] not in spec["only"] or not near:
+        if x["type"] not in spec["only"]:
             continue
+        says = [
+            x.get("pay"),
+            x.get("needsWorkRights") and "You must already have the right to work there",
+            x.get("needsClearance") and "Security clearance required",
+        ]
         opens, status = x.get("opens"), x["status"]
         later = f"; opens {opens}" if opens and status == "soon" else ""
         due = _boards_date(x.get("closes"), spec, later)
@@ -322,7 +326,7 @@ def internradar(text: str, spec: dict) -> list[Opening]:
                 org=clean(x["company"]),
                 url=x["posting"],
                 source=spec["name"],
-                text=clean(x.get("pay") or ""),
+                text=clean("\n".join(said for said in says if said)),
                 places=[f"{x['city']}, {x['countryName']}"],
                 deadline=due,
                 kind="internship" if x["type"] == "Internship" else None,

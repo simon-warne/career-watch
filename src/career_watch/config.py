@@ -1,5 +1,6 @@
 """Load config.yaml and say clearly what is wrong with it."""
 
+import re
 from pathlib import Path
 
 import yaml
@@ -8,7 +9,7 @@ from career_watch.sources import PARSERS
 
 NEEDED = (
     "me calendar points sections full_time title_points kinds never senior not_for_me fields "
-    "places language_words sources"
+    "places work_areas easy_forms language_words sources"
 ).split()
 
 
@@ -31,10 +32,12 @@ def load_config(path: str | Path, my: str | Path | None = None) -> dict:
     beside = [Path(path).parent / name for name in ("my.yaml", "my.example.yaml")]
     my = my or next((p for p in beside if p.exists()), None)
     cfg = _read(path) | (_read(my) if my else {})
-    if own := cfg.get("field_points"):  # your own weights stay out of the public config.yaml
-        if not isinstance(own, dict) or (wrong := {*own} - {*cfg["points"]["field"]}):
-            raise ConfigError(f"{my}: field_points: {own if not isinstance(own, dict) else wrong}")
-        cfg["points"]["field"] |= own
+    for group in ("field", "place"):  # your own weights stay out of the public config.yaml
+        if own := cfg.get(f"{group}_points"):
+            if not isinstance(own, dict) or (wrong := {*own} - {*cfg["points"][group]}):
+                said = own if not isinstance(own, dict) else wrong
+                raise ConfigError(f"{my}: {group}_points: {said}")
+            cfg["points"][group] |= own
     cfg["sources"] = (cfg.get("sources") or []) + (cfg.get("more_sources") or [])
     cfg["by_hand"] = (cfg.get("by_hand") or []) + (cfg.get("more_by_hand") or [])
     missing = [k for k in NEEDED if not cfg.get(k)]
@@ -43,6 +46,10 @@ def load_config(path: str | Path, my: str | Path | None = None) -> dict:
     placed = [k for s in cfg["sections"].values() for k in s["kinds"]]
     if wrong := {k for k in {*placed, *cfg["points"]["kind"]} if placed.count(k) != 1}:
         raise ConfigError(f"{path}: sections: {', '.join(sorted(wrong))} must stand in exactly one")
+    for name, s in cfg["sections"].items():
+        if "abroad" in s and not ({*s["abroad"]} <= {*placed} and s.get("shown") and s.get("new")):
+            raise ConfigError(f"{path}: sections: {name} needs known kinds, shown and new")
+    _check_abroad(my, cfg)
     names = [s.get("name") for s in cfg["sources"]]
     for s in cfg["sources"]:
         if s.get("type") not in PARSERS or not s.get("name"):
@@ -69,13 +76,27 @@ def load_config(path: str | Path, my: str | Path | None = None) -> dict:
             )
         if "points" in h and not h.get("why"):
             raise ConfigError(f"{path}: by_hand {h['url']}: points need a why")
-    for word_list in ("never", "senior", "not_for_me"):
+    for word_list in ("never", "senior", "not_for_me", "easy_forms"):
         _check_words(path, word_list, cfg[word_list])
-    for group in ("kinds", "fields", "places", "language_words"):
+    for group in ("kinds", "fields", "places", "work_areas", "language_words"):
         for name, words in cfg[group].items():
             _check_words(path, f"{group}.{name}", words)
     cfg["hide"] = [str(h) for h in cfg.get("hide") or []]
     return cfg
+
+
+def _check_abroad(my, cfg: dict) -> None:
+    """Your work rights and the summer you aim for: a slip here would hide or show the wrong ads."""
+    known = {"EU", "Switzerland", *cfg["work_areas"]}
+    for right in cfg["me"].get("work_rights") or []:
+        if right not in known and str(right).lower() not in cfg["places"]["outside"]:
+            raise ConfigError(
+                f"{my}: work_rights: {right} is none of {', '.join(sorted(known))} or "
+                "places.outside"
+            )
+    target = (cfg.get("international") or {}).get("target")
+    if target is not None and not re.fullmatch(r"summer 20\d\d", str(target)):
+        raise ConfigError(f'{my}: international: target must be like "summer 2029", not {target}')
 
 
 def _read(path: str | Path) -> dict:

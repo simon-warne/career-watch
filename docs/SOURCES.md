@@ -122,4 +122,14 @@ Out, or not used:
 
 Approved, company feeds (Ashby, Greenhouse and Lever, same platforms and reasons as above): Snowflake, Skydio, Modal, Redpine, Pinterest, MongoDB, Asana, HelloFresh, Da Vinci Derivatives, QuantCo.
 
+## Added 1 Jan 2027 (M12)
+
+| Source | What is read | robots.txt | Terms |
+|---|---|---|---|
+| Internradar | the same file as before, one request, but now its internships in every country it has | allowed for everyone | "Open data, MIT licence." (read again 1 Jan). Rows on sites under Out are still left out |
+| Garda Capital Partners, Scandit, Proton | Greenhouse's Job Board API | as above | as above |
+| Sonar | Lever's Postings API | as above | as above |
+
+Out: `vanshb03/Summer2027-Internships` on GitHub. The licence is open (MIT), but all 3,177 active rows link through the list's own shortener, so nobody can see which ads are on sites that have said no, or which ones the company feeds already have.
+
 This file covers the sources in `config.yaml`. The terms of any source you add in your own `my.yaml` are yours to check.

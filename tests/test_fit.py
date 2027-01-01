@@ -68,8 +68,10 @@ def test_stockholm_then_sweden_then_europe(cfg):
     assert a > b > c
 
 
-def test_outside_europe_is_hidden_unless_a_funded_programme(cfg):
-    assert isinstance(judge(opening(place="New York, NY"), cfg, TODAY), Left)
+def test_outside_europe_is_hidden_unless_an_internship_or_a_funded_programme(cfg):
+    assert score(opening(place="New York, NY"), cfg).place == "outside"
+    working = opening("Working student, data", "New York, NY")
+    assert isinstance(judge(working, cfg, TODAY), Left)
     paid = opening("Research Fellowship", "Berkeley, USA", kind="programme", funded=True)
     unpaid = opening("Research Fellowship", "Berkeley, USA", kind="programme")
     assert score(paid, cfg).place == "outside"

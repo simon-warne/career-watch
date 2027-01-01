@@ -15,9 +15,18 @@ me:
   languages_some: [german, spanish, french]
   # true: programmes only for women are left out. If only the name says so, they go to the bottom.
   hide_women_only: false
+  # Where you may work: EU, Switzerland, UK or a country outside Europe. An internship elsewhere
+  # that wants a citizenship, a clearance or a right to work is left out. Leave the line out and
+  # nothing is hidden for this.
+  work_rights: [EU]
 
 # What each field is worth to you, over `points.field` in config.yaml, e.g. {finance: 25, quant: 5}
 field_points: {}
+# The same for places, over `points.place`, e.g. {europe: 15}
+place_points: {}
+
+# Internships abroad: the summer you aim for. Ads for earlier rounds are folded, to watch.
+international: {target: summer 2029}
 
 # More sources, in the same form as `sources` in config.yaml. For those that say where you study.
 more_sources: []

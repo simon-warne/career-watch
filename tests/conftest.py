@@ -57,7 +57,7 @@ def site(tmp_path):
     run.update({"Acme": found}, status, store, cfg, date.today(), Votes(data / "votes.json"))
     store.save()
     server = make_server(cfg, data, output, port=0)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     yield Site(server, data, output, store)
     server.shutdown()
     server.server_close()

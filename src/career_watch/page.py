@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from career_watch.fit import KIND_NAMES
-from career_watch.store import Row
+from career_watch.fit import KIND_NAMES, is_abroad, target_year
+from career_watch.store import Row, employer
 from career_watch.text import host, slug
 
 HERE = Path(__file__).parent
@@ -20,6 +20,7 @@ FIELD_NAMES = {
     "quant": "Quant and trading",
 }
 PLACE_NAMES = {"europe": "Rest of Europe", "sweden": "Rest of Sweden", "outside": "Outside Europe"}
+MARKS = ("visa:", "period:")  # what to ask about, shown on the row itself
 DUE_NAMES = {
     "soon": "Within {days} days",
     "date": "Later",
@@ -65,7 +66,7 @@ def due_group(row: Row, today: date, soon: int) -> str:
 def rank(rows: list[Row]) -> list[Row]:
     def key(r: Row):
         o = r.match.opening
-        return (-r.match.score, o.deadline.day or date.max, o.title.lower(), r.id)
+        return (r.match.later, -r.match.score, o.deadline.day or date.max, o.title.lower(), r.id)
 
     return sorted(rows, key=key)
 
@@ -86,9 +87,12 @@ class Section:
     @property
     def listed(self) -> list[Row]:
         """What is worth acting on: all but the weak matches and those that don't fit."""
-        return self.main + [r for f in self.folds if f.name in (ASK, FULL_TIME) for r in f.rows]
+        return self.main + [
+            r for f in self.folds if f.name in (MORE, ASK, FULL_TIME) for r in f.rows
+        ]
 
 
+MORE = "More, ranked lower"
 ASK = "Ask about dates"
 FULL_TIME = "Full-time: would mean pausing a programme"
 
@@ -100,6 +104,7 @@ def sections(rows: list[Row], cfg: dict) -> list[Section]:
     for name, rules in cfg["sections"].items():
         parts: dict[str, list[Row]] = {}
         always = rules.get("always", [])
+        earlier = f"{target_year(cfg) - 1} round: watch for {target_year(cfg)}"
         weak_name = "Saved: elsewhere, with fewer points" if always else "Weak matches"
         for r in ranked:
             m = r.match
@@ -109,6 +114,8 @@ def sections(rows: list[Row], cfg: dict) -> list[Section]:
                 part = "Doesn't fit you"
             elif m.full_time:
                 part = FULL_TIME
+            elif m.watch:
+                part = earlier
             elif m.ask:
                 part = ASK
             elif m.score >= cfg["weak_below"] or m.place in always:
@@ -116,15 +123,45 @@ def sections(rows: list[Row], cfg: dict) -> list[Section]:
             else:
                 part = weak_name
             parts.setdefault(part, []).append(r)
-        folds = [
-            Fold(n, parts[n]) for n in (ASK, FULL_TIME, weak_name, "Doesn't fit you") if n in parts
-        ]
+        if "abroad" in rules and (rest := parts.get("main", [])[rules["shown"] :]):
+            parts["main"], parts[MORE] = parts["main"][: rules["shown"]], rest
+        names = (MORE, ASK, FULL_TIME, earlier, weak_name, "Doesn't fit you")
+        folds = [Fold(n, parts[n]) for n in names if n in parts]
         for f in folds:
             if f.name == FULL_TIME:
                 below = f.rows[most:]
                 liked = [r for r in below if r.vote == "like"]
                 f.rows, f.more = f.rows[:most] + liked, len(below) - len(liked)
         found.append(Section(name, parts.get("main", []), folds))
+    return found
+
+
+@dataclass
+class Watched:
+    """An employer whose ads were for an earlier round: who to expect, and about when."""
+
+    org: str
+    url: str
+    cities: list[str]
+    ads: int
+    posted: date | None
+
+
+def watch_list(rows: list[Row], cfg: dict) -> list[Watched]:
+    """One line per employer in the fold of earlier rounds, the best first."""
+    by_org: dict[str, list[Row]] = {}
+    for s in sections(rows, cfg):
+        for r in (r for f in s.folds for r in f.rows if r.match.watch and not r.match.bottom):
+            by_org.setdefault(employer(r.match.opening), []).append(r)
+    found = []
+    for group in by_org.values():
+        openings = [r.match.opening for r in group]
+        cities = {p.split(",")[0].strip() for o in openings for p in o.places}
+        posted = min((o.posted for o in openings if o.posted), default=None)
+        first = openings[0]
+        found.append(
+            Watched(first.org or host(first.url), first.url, sorted(cities), len(group), posted)
+        )
     return found
 
 
@@ -175,7 +212,11 @@ def render(
     soon = cfg["closing_soon_days"]
     placed = sections(rows, cfg)
     shown = on_page(rows, cfg)
-    parts = [_section(s, today, soon, served) for s in placed]
+    watched = _watch_list(watch_list(rows, cfg), target_year(cfg))
+    parts = [
+        _section(s, today, soon, served) + (watched if is_abroad(s.name, cfg) else "")
+        for s in placed
+    ]
 
     failed = [s for s in sources if s.error]
     warned = [s for s in sources if s.warning]
@@ -204,7 +245,8 @@ def render(
         "PLACES": _options({p: PLACE_NAMES.get(p, p.capitalize()) for p in places}),
         "DUES": _options({k: v.format(days=soon) for k, v in DUE_NAMES.items()}),
         "NAV": "".join(
-            f'<a href="#{slug(s.name)}">{esc(s.name)} <span class="count">{len(s.main)}</span></a>'
+            f'<a href="#{_anchor(s.name)}">{esc(s.name)} '
+            f'<span class="count">{len(s.main)}</span></a>'
             for s in placed
         ),
         "SHORTLIST": _shortlist(shortlist(rows), list(gone), today, served),
@@ -224,6 +266,10 @@ def render(
     return template
 
 
+def _anchor(name: str) -> str:
+    return slug(name).replace(" ", "-")
+
+
 def _section(s: Section, today: date, soon: int, served: bool) -> str:
     main = "\n".join(_row(r, today, soon, served) for r in s.main)
     body = f"<div data-group>{main or EMPTY}</div>"
@@ -236,7 +282,26 @@ def _section(s: Section, today: date, soon: int, served: bool) -> str:
             + f"{more}</details>"
         )
     head = f'<h2>{esc(s.name)}</h2> <span class="count">{len(s.main)}</span>'
-    return f'<section id="{slug(s.name)}">{head}{body}</section>'
+    return f'<section id="{_anchor(s.name)}">{head}{body}</section>'
+
+
+def _watch_list(found: list[Watched], target: int) -> str:
+    if not found:
+        return ""
+    lines = ""
+    for w in found:
+        cities = ", ".join(w.cities[:4]) + (f", {len(w.cities) - 4} more" * (len(w.cities) > 4))
+        about = [cities, f"{w.ads} ad{'s' if w.ads > 1 else ''}"]
+        about += [f"from {w.posted.day} {w.posted:%b %Y}"] if w.posted else []
+        said = esc(" · ".join(a for a in about if a))
+        lines += f'<li>{_link(w.url, w.org)} <span class="muted">{said}</span></li>'
+    head = f'<h2>Watch for {target}</h2> <span class="count">{len(found)}</span>'
+    return (
+        f'<section id="watch"><details class="fold"><summary>{head}</summary>'
+        '<p class="muted">Employers with ads for an earlier round. The day is the earliest one '
+        "their ads give, or when a list first had them.</p>"
+        f'<ul class="hidden-rows">{lines}</ul></details></section>'
+    )
 
 
 EMPTY = '<p class="muted">Nothing here right now.</p>'
@@ -342,6 +407,10 @@ def where(row: Row) -> str:
     return " / ".join(named) or "place not stated"
 
 
+def marks(row: Row) -> list[str]:
+    return [why for _, why in row.match.points if why.startswith(MARKS)]
+
+
 def _row(row: Row, today: date, soon: int, served: bool = False) -> str:
     m, o = row.match, row.match.opening
     group = due_group(row, today, soon)
@@ -350,6 +419,7 @@ def _row(row: Row, today: date, soon: int, served: bool = False) -> str:
         about.append(
             nice(o.starts) + (f" to {nice(o.ends)}" if o.ends not in (None, o.starts) else "")
         )
+    about += marks(row)
     if row.stale_since:
         about.append(f"source not readable, last seen {nice(row.stale_since)}")
     reasons = "".join(f"<li>{n:+d} {esc(why)}</li>" for n, why in m.points)

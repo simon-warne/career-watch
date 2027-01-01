@@ -89,7 +89,8 @@ def test_every_opening_is_in_exactly_one_section(cfg):
     ]
     assert sorted(placed) == sorted(ids(rows))
     assert [s.name for s in page.sections(rows, cfg)] == list(cfg["sections"])
-    assert list(cfg["sections"]) == ["Hackathons", "Events", "Projects", "Internships", "Jobs"]
+    home = ["Hackathons", "Events", "Projects", "Internships"]
+    assert list(cfg["sections"]) == [*home, "International internships", "Jobs"]
 
 
 def test_a_kind_without_a_section_or_in_two_is_a_config_error(tmp_path):

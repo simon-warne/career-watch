@@ -49,7 +49,7 @@ PAGES = [
     ("aisweden.html", "AI Sweden", 38),
     ("apart.html", "Apart Research", 1),
     ("lever-seb.json", "SEB", 18),
-    ("internradar.json", "Internradar", 63),
+    ("internradar.json", "Internradar", 217),
     ("veleta.json", "Veleta Finance", 45),
     ("svingenjorer.html", "Sveriges Ingenjörer", 48),
     ("iva.html", "IVA", 3),

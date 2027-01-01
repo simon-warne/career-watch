@@ -23,7 +23,7 @@ def cfg():
 
 
 def opening(title="Intern", text="", **kw):
-    kw.setdefault("places", ["London, UK"])
+    kw.setdefault("places", ["Malmö, Sweden"])
     kw.setdefault("url", "https://acme.se/1")
     kw.setdefault("field", "tech_ai")
     return Opening(title, "Acme", source="Acme", text=text, **kw)

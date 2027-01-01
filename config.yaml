@@ -17,6 +17,10 @@ sections:
     kinds: [programme]
     titles: [amanuens*, forskningsamanuens*, research assistant*, forskningsassistent*, research fellow*]
   Internships: {kinds: [internship]}
+  # These kinds stand here instead when the nearest place is Switzerland, the rest of Europe or
+  # outside. `shown`: rows before the fold. `new`: how many the sweep gets a week, `per_employer`
+  # of them from one.
+  International internships: {kinds: [], abroad: [internship], shown: 40, new: 10, per_employer: 2}
   Jobs: {kinds: [part_time, startup_role, job, graduate]}
 
 # Full-time jobs that aren't written for students: only these fields and places, nothing that asks
@@ -30,7 +34,7 @@ points:
   # The same for every field here. Your own weights go under `field_points` in my.yaml.
   field: {vc_startup: 20, tech_ai: 20, quant: 20, consulting: 20, finance: 20, other: -10}
   # An opening in several places counts as the first of these it names, whatever the points say.
-  place: {stockholm: 25, remote: 20, sweden: 10, europe: 5, unknown: 0, outside: 0}
+  place: {stockholm: 25, remote: 20, sweden: 10, switzerland: 5, europe: 5, unknown: 0, outside: 0}   # your own: `place_points` in my.yaml
   online_event: -5         # instead of "remote", for competitions, hackathons and events
   kind:
     spring_week: 15
@@ -52,6 +56,8 @@ points:
   part_time_other_field: -15
   part_time_elsewhere: -30 # part-time in another city
   summer_short: 5
+  target_summer: 5         # abroad, and in the summer you aim for (my.yaml)
+  easy_form: 5             # abroad, and the form is on one of `easy_forms`
   summer_length_unknown: -10
   maybe_clash: -10
   full_time_in_term: -25
@@ -211,6 +217,20 @@ by_hand:
     read: 2026-12-23
     deadline: {day: 2027-01-31, time: "23:59 IST, 19:29 in Stockholm", quote: "31 January 2027, 11:59 PM IST"}
 
+  # Internships in Switzerland that Internradar lists by title only
+  - url: https://roche.wd3.myworkdayjobs.com/roche-ext/job/Basel/Intern---Computational---Applied-AI_202612-132600
+    read: 2027-01-01
+    says: "Start Date: Q1/Q2 2027 Duration: 6 months"
+  - url: https://roche.wd3.myworkdayjobs.com/roche-ext/job/Basel/Internship-in-Real-World-Data-Insights--6-months-in-Basel-_202612-132421
+    read: 2027-01-01
+    says: "Currently enrolled in a Master's or PhD program at an accredited university […] Preferred start date is March, or latest by May 2027"
+  - url: https://marvell.wd1.myworkdayjobs.com/MarvellCareers/job/CH---Adliswil/Silicon-Photonics-Test---Characterisation-Intern_2605240
+    read: 2027-01-01
+    says: "Currently enrolled in a Master's in Electrical Engineering, Photonics, Physics, Electronics, Mechatronics or a related field"
+  - url: https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/job/Switzerland-Zurich/AI-Compiler-Formal-Verification-Intern_JR2027025
+    read: 2027-01-01
+    says: "Pursuing PhD in Computer Science, Computer/Electrical Engineering, Mathematics or equivalent program"
+
 # Field. A company's openings get the company's field (under `sources`). On boards the title decides.
 fields:
   vc_startup: [venture*, vc, startup*, start-up*, founder*, entrepreneur*, entreprenör*]
@@ -223,10 +243,20 @@ fields:
 places:
   stockholm: [stockholm*, solna, sundbyberg, kista, nacka, lidingö, danderyd, bromma, huddinge, södertälje, täby, sollentuna, järfälla, upplands väsby, sigtuna, arlanda]
   sweden: [sweden, sverige, göteborg*, gothenburg, malmö*, lund, uppsala, linköping, västerås, örebro, umeå, luleå, helsingborg, norrköping, jönköping, karlstad]
-  europe: [europe, european union, eu, emea, dach, nordics, uk, united kingdom, gb, england, scotland, wales, ireland, germany, deutschland, france, spain, portugal, italy, switzerland, austria, netherlands, belgium, luxembourg, denmark, norway, finland, iceland, poland, czech*, slovakia, slovenia, hungary, romania, bulgaria, greece, croatia, serbia, estonia, latvia, lithuania, malta, cyprus, ukraine, london, oxford, cambridge, edinburgh, manchester, bristol, dublin, berlin, munich, münchen, frankfurt, hamburg, cologne, köln, düsseldorf, tübingen, heidelberg, paris, lyon, madrid, barcelona, lisbon, porto, milan, milano, rome, roma, zurich, zürich, geneva, genève, basel, lausanne, zug, st. gallen, vienna, wien, amsterdam, rotterdam, the hague, brussels, bruxelles, copenhagen, københavn, aarhus, oslo, bergen, trondheim, helsinki, espoo, tampere, reykjavik, warsaw, warszawa, krakow, prague, praha, bratislava, ljubljana, portorož, budapest, bucharest, sofia, athens, zagreb, belgrade, tallinn, riga, vilnius]
+  switzerland: [switzerland, schweiz, suisse, ch, zurich, zürich, geneva, genève, basel, bern, lausanne, zug, st. gallen, winterthur, lugano]
+  europe: [europe, european union, eu, emea, dach, nordics, uk, united kingdom, gb, england, scotland, wales, ireland, germany, deutschland, france, spain, portugal, italy, austria, netherlands, belgium, luxembourg, denmark, norway, finland, iceland, poland, czech*, slovakia, slovenia, hungary, romania, bulgaria, greece, croatia, serbia, estonia, latvia, lithuania, malta, cyprus, ukraine, london, oxford, cambridge, edinburgh, manchester, bristol, dublin, berlin, munich, münchen, frankfurt, hamburg, cologne, köln, düsseldorf, tübingen, heidelberg, paris, lyon, madrid, barcelona, lisbon, porto, milan, milano, rome, roma, vienna, wien, amsterdam, rotterdam, the hague, brussels, bruxelles, copenhagen, københavn, aarhus, oslo, bergen, trondheim, helsinki, espoo, tampere, reykjavik, reykjavík, warsaw, warszawa, krakow, kraków, gdansk, gdańsk, wroclaw, wrocław, prague, praha, bratislava, ljubljana, portorož, budapest, bucharest, sofia, athens, zagreb, belgrade, tallinn, riga, vilnius]
   # Countries and regions: the whole place is outside. Cities: "London, Paris, Tokyo" is still Europe.
   outside: [usa, us, u.s., united states, america, americas, amer, north america, latin america, canada, mexico, brazil, chile, argentina, colombia, peru, india, china, taiwan, japan, south korea, korea, malaysia, indonesia, thailand, vietnam, philippines, australia, new zealand, israel, uae, united arab emirates, saudi arabia, qatar, turkey, türkiye, egypt, africa, south africa, nigeria, kenya, asia, apac, middle east, oceania, ontario, quebec, texas]
   outside_cities: [hong kong, singapore, dubai, abu dhabi, new york*, nyc, san francisco, bay area, berkeley, palo alto, mountain view, menlo park, seattle, austin, boston, chicago, los angeles, washington*, denver, miami, atlanta, houston, dallas, philadelphia, stamford, greenwich, toronto, montreal, vancouver, waterloo, gift city, gandhinagar, mumbai, bangalore, bengaluru, gurgaon, gurugram, delhi, hyderabad, pune, shanghai, beijing, shenzhen, tokyo, seoul, sydney, melbourne, tel aviv, são paulo, sao paulo, bogota, mexico city]
+
+# Whose right to work counts (`work_rights` in my.yaml). Switzerland has its own, the rest of
+# `places.europe` counts as EU (Norway and Iceland too), except these:
+work_areas:
+  UK: [uk, united kingdom, gb, great britain, england, scotland, wales, northern ireland, london, oxford, cambridge, edinburgh, manchester, bristol]
+  Serbia: [serbia, belgrade]
+  Ukraine: [ukraine]
+# Sites whose application forms a tool may help you fill in: a few points for internships abroad.
+easy_forms: [teamtailor.com, job-boards.greenhouse.io, job-boards.eu.greenhouse.io, jobs.ashbyhq.com, emp.jobylon.com, jobs.lever.co, jobs.eu.lever.co, docs.google.com]
 
 # Words that give away the language of a title. "Finnish speaker" is recognised without these.
 language_words:
@@ -241,7 +271,8 @@ language_words:
   arabic: [arabisktalande]
   polish: [polsktalande]
 
-# Outside Europe is hidden, unless it's a programme that pays a stipend or your costs.
+# Outside Europe is hidden, unless it's an internship, or a programme that pays a stipend or your
+# costs.
 show_outside_if_funded: true
 
 # Where the openings come from. Terms per source: docs/SOURCES.md. `board: true` = lists more than
@@ -265,8 +296,6 @@ sources:
     field: tech_ai
     board: true
     only: [Internship]        # it also lists graduate roles and theses
-    countries: [Sweden, Denmark, Finland, Norway]
-    everywhere: [Quant]       # these fields count in all of Europe
     not_from: &ruled_out [smartrecruiters.com, linkedin.com, luma.com, lu.ma, hackathonhub.eu, citadel.com, citadelsecurities.com, gresearch.com, gs.com, hdpc.fa.us2.oraclecloud.com, jpmc.fa.oraclecloud.com, nordea.com, mandg.com, gresearch.wd103.myworkdayjobs.com, citi.wd5.myworkdayjobs.com, brightnetwork.co.uk, fidelityinternational.com]
   - {name: Veleta Finance, type: veleta, field: finance, board: true, not_from: *ruled_out}
   - {name: Himalayas, type: himalayas, field: other, board: true, often_old: true, search: [intern, internship, software intern, AI intern, investment intern, working student, "founder's associate", venture capital]}
@@ -487,6 +516,9 @@ sources:
   - {name: Trade Republic, type: greenhouse, slug: traderepublicbank, field: tech_ai, rename_places: {Headquarter: "Berlin, Germany"}}
   - {name: Graphcore, type: greenhouse, slug: graphcore, field: tech_ai}
   - {name: Palantir, type: lever, slug: palantir, field: tech_ai}
+  - {name: Scandit, type: greenhouse, slug: scandit, field: tech_ai}
+  - {name: Proton, type: greenhouse, slug: proton, field: tech_ai}
+  - {name: Sonar, type: lever, slug: sonarsource, field: tech_ai}
   - {name: Pigment, type: lever, slug: pigment, field: tech_ai}
   - {name: Finn, type: lever, slug: finn, field: tech_ai}
 
@@ -502,6 +534,7 @@ sources:
   - {name: Hudson River Trading, type: greenhouse, slug: wehrtyou, field: quant}
   - {name: Maven Securities, type: greenhouse, slug: mavensecuritiesholdingltd, field: quant}
   - {name: Jump Trading, type: greenhouse, slug: jumptrading, field: quant}
+  - {name: Garda Capital Partners, type: greenhouse, slug: gardacp, field: quant}
   - {name: Flow Traders, type: greenhouse, slug: flowtraders, field: quant}
   - {name: Point72, type: greenhouse, slug: point72, field: quant}
   - {name: Squarepoint, type: greenhouse, slug: squarepointcapital, field: quant}

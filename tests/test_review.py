@@ -24,7 +24,7 @@ def cfg():
 
 
 def opening(title="Intern", text="", source="Acme", **kw):
-    kw.setdefault("places", ["Berlin, Germany"])
+    kw.setdefault("places", ["Malmö, Sweden"])
     kw.setdefault("url", "https://acme.se/1")
     kw.setdefault("field", "tech_ai")
     return Opening(title, kw.pop("org", "Acme"), source=source, text=text, **kw)
@@ -235,9 +235,10 @@ def test_one_citys_rule_does_not_sink_the_other(cfg, tmp_path):
     )
     for order in ((ams, ldn), (ldn, ams)):
         rows = listed(cfg, *order, path=tmp_path / "none.json")
-        assert sorted((r.match.ask, r.match.opening.places) for r in rows) == [
-            (False, ["Amsterdam"]),
-            (True, ["London"]),
+        said = [next(w for _, w in r.match.points if "round" in w) for r in rows]
+        assert sorted((r.match.opening.places, w) for r, w in zip(rows, said, strict=True)) == [
+            (["Amsterdam"], "2027 round: no season, length not stated"),
+            (["London"], "2027 round: summer 2027, 10 weeks"),
         ]
         assert run.duplicates(rows) == 0
 

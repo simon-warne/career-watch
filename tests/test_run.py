@@ -119,7 +119,9 @@ def test_a_changed_weight_changes_the_order(go, cfg):
 
 def row(cfg, title="AI Intern", n=0, new=False, **kw):
     kw.setdefault("url", f"https://acme.se/{n}")
-    o = Opening(title, kw.pop("org", "Acme"), source="Acme", field="tech_ai", places=["Oslo"], **kw)
+    o = Opening(
+        title, kw.pop("org", "Acme"), source="Acme", field="tech_ai", places=["Malmö"], **kw
+    )
     return Row(f"{n:08x}", judge(o, cfg, TODAY), new)
 
 
@@ -156,7 +158,7 @@ def test_every_row_has_a_link_and_a_deadline_text(cfg):
     for text in ("in 7 days · time unknown", "· 17:00", "deadline unknown", "rolling", "not open"):
         assert text in html
     heads = [h for h in re.findall(r"<h2>(.*?)</h2>", html)]
-    assert heads[:6] == ["Closing within 14 days", *cfg["sections"]]
+    assert heads[:7] == ["Closing within 14 days", *cfg["sections"]]
 
 
 def test_closing_soon_is_sorted_by_day_and_the_rest_by_points(cfg):

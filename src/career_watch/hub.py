@@ -3,11 +3,23 @@ proposes new openings with a like and a dislike box. Ticked boxes come back in t
 
 import re
 import sys
+from collections import Counter
 from datetime import date, datetime, time
 from pathlib import Path
 
-from career_watch.page import closing, is_web, kind_name, nice, rank, sections, shortlist, where
-from career_watch.store import Row
+from career_watch.fit import is_abroad
+from career_watch.page import (
+    closing,
+    is_web,
+    kind_name,
+    marks,
+    nice,
+    rank,
+    sections,
+    shortlist,
+    where,
+)
+from career_watch.store import Row, employer
 
 MOST = 5  # new openings to propose
 ALL = 100  # new ones in the sweep, the five best included
@@ -80,13 +92,17 @@ def text_of(
     rows: list[Row], cfg: dict, today: date, read: date | None, ticked: list[str] | None = None
 ) -> str:
     days = cfg["closing_soon_days"]
+    away = [r for r in rows if is_abroad(r.match.section, cfg)]
+    abroad = _abroad(away, cfg, today)
+    # Abroad has a list of its own, so that it doesn't crowd out the rest. What you like counts.
+    rows = [r for r in rows if r.vote == "like" or not is_abroad(r.match.section, cfg)]
     soon = closing(rows, cfg, today)
     later = closing(rows, cfg | {"closing_soon_days": days + SPARE_DAYS}, today)
-    listed = rank([r for s in sections(rows, cfg) for r in s.listed])
+    listed = rank([r for s in sections(rows, cfg) if not is_abroad(s.name, cfg) for r in s.listed])
     fresh = [r for r in listed if _is_new(r, today)]
     liked = [r for r in shortlist(rows) if _day(r) and _day(r) >= today]  # wherever it stands
     offered = [r for r in fresh if not r.vote]
-    boxes = [x for r in offered[:MOST] for x in _boxes(r)] + _all_new(offered[MOST:], cfg)
+    boxes = [x for r in offered[:MOST] for x in _boxes(r)] + abroad + _all_new(offered[MOST:], cfg)
     return TEXT.format(
         read=read or "never",
         soon=days,
@@ -185,15 +201,34 @@ def _all_new(rows: list[Row], cfg: dict) -> list[str]:
     return lines + (["", f"{left} more: `uv run career-watch open`"] if left > 0 else [])
 
 
+def _abroad(rows: list[Row], cfg: dict, today: date) -> list[str]:
+    """The best new internships abroad: a few a week, and not all from one employer."""
+    lines = []
+    for s in sections(rows, cfg):
+        if not is_abroad(s.name, cfg):
+            continue
+        rules, taken, chosen = cfg["sections"][s.name], Counter(), []
+        # A tick taken in during the week makes no room for one more.
+        most = rules["new"] - sum(bool(r.vote) and _is_new(r, today) for r in rows)
+        for r in rank([r for r in s.listed if _is_new(r, today) and not r.vote]):
+            who = employer(r.match.opening)
+            if len(chosen) < most and taken[who] < rules.get("per_employer", 99):
+                taken[who] += 1
+                chosen.append(_short(r, _plain(where(r)), *marks(r)))
+        lines += ["", f"**{s.name}**", "", *chosen] if chosen else []
+    return lines
+
+
 def _seat(r: Row) -> str:
     here = r.match.kind in SEATS and r.match.place not in ("remote", "unknown")
     return " · seat" if here else ""
 
 
-def _short(r: Row) -> str:
+def _short(r: Row, *about: str) -> str:
     due = r.match.opening.deadline
     when = f" · closes {nice(due.day)}" if due.day else ""
-    return f"- [ ] like · {_name(r)}{when}{_seat(r)} · `{r.id}`"
+    more = "".join(f" · {x}" for x in about)
+    return f"- [ ] like · {_name(r)}{more}{when}{_seat(r)} · `{r.id}`"
 
 
 def _name(r: Row) -> str:

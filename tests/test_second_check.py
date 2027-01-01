@@ -20,7 +20,7 @@ def cfg():
 
 
 def match(cfg, text="", title="Intern", **kw):
-    kw.setdefault("places", ["Paris, France"])
+    kw.setdefault("places", ["Malmö, Sweden"])
     kw.setdefault("url", "https://acme.se/1")
     return judge(
         Opening(title, "Acme", source="Acme", text=text, field="tech_ai", **kw), cfg, TODAY

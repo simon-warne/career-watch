@@ -17,10 +17,20 @@ from career_watch.text import host, slug, url_key
 COMPANY_ENDINGS = {"ab", "publ", "inc", "ltd", "llc", "gmbh", "plc", "sa", "as", "asa", "oy", "bv"}
 
 
-def name_key(o: Opening) -> str | None:
-    """Organiser and title. Without an organiser, the listing's own site stands in."""
+def _org(o: Opening) -> str:
+    """The organiser however it's spelled. Without one, the listing's own site stands in."""
     org = " ".join(w for w in slug(o.org).split() if w not in COMPANY_ENDINGS)
-    org = org or host(o.url)
+    return org or host(o.url)
+
+
+def employer(o: Opening) -> str:
+    """Whom to count it under: "Amazon / AWS (Germany)" is Amazon."""
+    return _org(replace(o, org=re.split(r"\s+/\s+|\s*\(", o.org)[0]))
+
+
+def name_key(o: Opening) -> str | None:
+    """Organiser and title."""
+    org = _org(o)
     title = slug(re.sub(r"\((?:[mfwdxhg]\s*/\s*)+[mfwdxhg]\)", "", o.title, flags=re.IGNORECASE))
     # "BCG Visiting Associate" is "Visiting Associate" at BCG; "SWE Intern - Berlin" is in Berlin
     cities = {slug(city) for city in _cities(o)}

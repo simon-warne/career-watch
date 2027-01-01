@@ -93,14 +93,11 @@ def test_other_robots_txt_are_read_as_before(robots):
 # -- Internradar --------------------------------------------------------------------------------
 
 
-def test_internradar_gives_nordic_internships_and_quant_ones(listed, saved):
+def test_internradar_gives_internships_in_every_country(listed, saved):
     rows = {r["posting"]: r for r in json.loads(saved("internradar.json"))["roles"]}
     found = listed("Internradar", "internradar.json")
     assert found and {rows[o.url]["type"] for o in found} == {"Internship"}
-    nordic = {"Sweden", "Denmark", "Finland", "Norway"}
-    assert all(
-        rows[o.url]["countryName"] in nordic or rows[o.url]["field"] == "Quant" for o in found
-    )
+    assert len({rows[o.url]["countryName"] for o in found}) > 10
     assert all(o.kind == "internship" and o.board for o in found)
     ericsson = by_title(found, "AI intern")
     assert (ericsson.org, ericsson.places) == ("Ericsson", ["Stockholm, Sweden"])

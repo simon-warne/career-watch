@@ -13,7 +13,7 @@ from pathlib import Path
 
 from career_watch import hub
 from career_watch.config import ConfigError, load_config
-from career_watch.fit import Left, Match, demands, judge, unused_by_hand
+from career_watch.fit import NO_RIGHT, Left, Match, demands, judge, unused_by_hand
 from career_watch.http import Fetcher, FetchError
 from career_watch.model import Opening
 from career_watch.page import SourceStatus, live, on_page, render
@@ -90,8 +90,9 @@ def update(
                 left[result.why] += 1
                 if result.why == "maybe for students":
                     left.titles.append(f"{o.source}: {o.title} {o.url}")
-                if result.why != "deadline passed" or o.board:
-                    continue  # one the organiser has closed must also close a board's copy
+                no = result.why == "deadline passed" or result.why.startswith(NO_RIGHT)
+                if not no or o.board:
+                    continue  # the organiser's own no must also close a board's copy
             fitting.append(o)
     if not any(s.error for s in status.values()):
         left.unused = unused_by_hand([o for listed in found.values() for o in listed], cfg)
@@ -269,7 +270,7 @@ def report(rows, status, left, store: Store, before: int, requests: int, cfg: di
         f"{duplicates(rows)} duplicates",
         f"deadlines: {_deadlines(rows)}",
         stockholm_events(rows, cfg),
-        f"left out: {', '.join(f'{n} {why}' for why, n in left.most_common(6))}",
+        f"left out: {', '.join(_left_out(left))}",
         f"{requests} requests",
     ]
     if left.unused:
@@ -282,6 +283,13 @@ def report(rows, status, left, store: Store, before: int, requests: int, cfg: di
         lines += [f"  {title}" for title in sorted(left.titles)[:15]]
         lines += [f"  … and {len(left.titles) - 15} more"] if len(left.titles) > 15 else []
     return "\n".join(lines)
+
+
+def _left_out(left: Counter) -> list[str]:
+    """The six most common reasons, and always those that hide an opening abroad."""
+    common = left.most_common(6)
+    common += [x for x in left.most_common() if x[0].startswith(NO_RIGHT) and x not in common]
+    return [f"{n} {why}" for why, n in common]
 
 
 def _deadlines(rows: list[Row]) -> str:
